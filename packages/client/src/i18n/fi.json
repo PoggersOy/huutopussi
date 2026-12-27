@@ -449,6 +449,7 @@
     "leaveConfirm": "Botti pelaa korttisi. Voit palata etusivulta niin kauan kuin peli on käynnissä.",
     "imBack": "Olen takaisin",
     "standings": "Näytä tilanne",
+    "prefs": "Äänet",
     "highBidLine": "Korkein huuto: {{amount}} — {{name}}"
   },
   "bubble": {

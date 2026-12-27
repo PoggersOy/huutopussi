@@ -62,6 +62,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { backfillAchievementsOnce, evaluateMatchAchievements } from './achievements.js';
 import { AUTH_TOKEN_TTL_MS, createGoogleVerifier, hashToken, mintToken } from './auth.js';
 import { computeBotAction, getBot, getFallbackBot } from './botRunner.js';
+import { clientIp } from './clientIp.js';
 import {
   Db,
   EVENT_RETENTION_MS,
@@ -343,9 +344,10 @@ export function createServer(opts: ServerOpts = {}): HpServer {
   const staticDir = opts.staticDir ?? null;
   const maxRooms = opts.maxRooms ?? 1000;
   const maxSessionsPerRoom = opts.maxSessionsPerRoom ?? 64;
-  const maxRoomsPerIp = opts.maxRoomsPerIp ?? 20;
+  // Generous per-IP caps: a mobile carrier can put many players behind one IP.
+  const maxRoomsPerIp = opts.maxRoomsPerIp ?? 100;
   const maxSockets = opts.maxSockets ?? 4096;
-  const maxSocketsPerIp = opts.maxSocketsPerIp ?? 128;
+  const maxSocketsPerIp = opts.maxSocketsPerIp ?? 512;
   const wsHelloTimeoutMs = opts.wsHelloTimeoutMs ?? 10_000;
   const wsRateLimit = opts.wsRateLimit ?? { windowMs: 10_000, maxMessages: 120 };
   const db = new Db(opts.dbPath ?? './data/hp.db');
@@ -2157,15 +2159,6 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     if (config.minBid % config.bidStep !== 0) return null;
     if (config.maxBid !== null && config.maxBid % config.bidStep !== 0) return null;
     return { name, config };
-  }
-
-  /** Best-effort client IP (behind Fly's proxy). Used only for rate-limiting. */
-  function clientIp(req: http.IncomingMessage): string {
-    const fly = req.headers['fly-client-ip'];
-    if (typeof fly === 'string' && fly.length > 0) return fly;
-    const xff = req.headers['x-forwarded-for'];
-    if (typeof xff === 'string' && xff.length > 0) return xff.split(',')[0]?.trim() ?? 'unknown';
-    return req.socket.remoteAddress ?? 'unknown';
   }
 
   const authRate = new Map<string, { count: number; resetAt: number }>();

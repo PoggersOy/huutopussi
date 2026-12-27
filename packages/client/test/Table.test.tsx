@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../src/i18n';
 import { Table } from '../src/screens/Table';
+import { WAKE_IDLE_MS } from '../src/screens/table/tablePresence';
 import { serverApply } from '../src/store';
 
 vi.mock('../src/socket', () => ({
@@ -858,5 +859,63 @@ describe('standings', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('table comforts', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'wakeLock');
+    Reflect.deleteProperty(document, 'hidden');
+  });
+  const setHidden = (hidden: boolean): void => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  it('turns the sound off from the table', () => {
+    applyWelcome(makeView(makeDeal()), null);
+    render(<Table />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole('button', { name: 'Sound' }));
+    const row = within(screen.getByRole('dialog')).getByRole('group', { name: 'Sound' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Off' }));
+    expect(localStorage.getItem('hp:sound')).toBe('0');
+    fireEvent.click(within(row).getByRole('button', { name: 'On' }));
+    expect(localStorage.getItem('hp:sound')).toBe('1');
+  });
+
+  it('flags a waiting turn in the title of a hidden tab only', () => {
+    document.title = 'Huutopussi page';
+    applyWelcome(makeView(makeDeal()), { seat: 0, deadline: null, hints: [] });
+    const { unmount } = render(<Table />, { wrapper: MemoryRouter });
+    expect(document.title).toBe('Huutopussi page');
+    setHidden(true);
+    expect(document.title).toContain('Your turn');
+    setHidden(false);
+    expect(document.title).toBe('Huutopussi page');
+    setHidden(true);
+    unmount();
+    expect(document.title).toBe('Huutopussi page');
+  });
+
+  it('keeps the screen on during a match, until the table has been idle', async () => {
+    vi.useFakeTimers();
+    try {
+      const release = vi.fn(async () => {});
+      const request = vi.fn(async () => ({ released: false, release }));
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+      applyWelcome(makeView(makeDeal()), null);
+      render(<Table />, { wrapper: MemoryRouter });
+      await act(async () => {});
+      expect(request).toHaveBeenCalledWith('screen');
+      expect(release).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WAKE_IDLE_MS);
+      });
+      expect(release).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

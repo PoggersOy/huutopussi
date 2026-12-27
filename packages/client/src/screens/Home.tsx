@@ -15,15 +15,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fetchMatchmaking, type MatchmakingBucket, type OpenRoom } from '../api';
 import { AuthPanel } from '../components/AuthPanel';
 import { ConnectionPill } from '../components/ConnectionPill';
+import { FeedbackPrefs } from '../components/FeedbackPrefs';
 import { resolveDefaultConfig } from '../defaultRuleConfig';
-import {
-  canVibrate,
-  getHapticsOn,
-  getSoundOn,
-  setHapticsOn,
-  setSoundOn,
-  subscribePrefs,
-} from '../feedback';
 import { LANGUAGES, setLanguage } from '../i18n';
 import { installAvailable, promptInstall, subscribeInstall } from '../install';
 import { probeOpenRooms } from '../openRooms';
@@ -132,10 +125,6 @@ export function Home() {
   const canInstall = useSyncExternalStore(subscribeInstall, installAvailable);
   const createdCode = useStore((s) => s.server.room?.code);
   const effectiveRanked = ranked && signedIn;
-  // Device feedback prefs (sound + haptics) — persisted, read via the feedback store.
-  const soundOn = useSyncExternalStore(subscribePrefs, getSoundOn, getSoundOn);
-  const hapticsOn = useSyncExternalStore(subscribePrefs, getHapticsOn, getHapticsOn);
-
   // Signing in pre-fills the nickname with the account's display name ("First
   // L.") — but only when the field is empty, so a name the player deliberately
   // typed/saved wins. Keyed on `user` alone on purpose: run once per sign-in,
@@ -457,50 +446,7 @@ export function Home() {
 
         {/* Device feedback: sound effects + haptics (this device only). */}
         <div className="panel stack">
-          <div className="prefrow">
-            <span>{t('home.prefs.sound')}</span>
-            <div className="seg">
-              <button
-                type="button"
-                className="seg__opt"
-                aria-pressed={soundOn}
-                onClick={() => setSoundOn(true)}
-              >
-                {t('common.on')}
-              </button>
-              <button
-                type="button"
-                className="seg__opt"
-                aria-pressed={!soundOn}
-                onClick={() => setSoundOn(false)}
-              >
-                {t('common.off')}
-              </button>
-            </div>
-          </div>
-          {canVibrate() && (
-            <div className="prefrow">
-              <span>{t('home.prefs.haptics')}</span>
-              <div className="seg">
-                <button
-                  type="button"
-                  className="seg__opt"
-                  aria-pressed={hapticsOn}
-                  onClick={() => setHapticsOn(true)}
-                >
-                  {t('common.on')}
-                </button>
-                <button
-                  type="button"
-                  className="seg__opt"
-                  aria-pressed={!hapticsOn}
-                  onClick={() => setHapticsOn(false)}
-                >
-                  {t('common.off')}
-                </button>
-              </div>
-            </div>
-          )}
+          <FeedbackPrefs />
         </div>
 
         <button type="button" className="btn--ghost" onClick={() => navigate('/history')}>

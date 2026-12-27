@@ -392,6 +392,18 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
   sessionStorage token died with the tab, so returning was impossible before.
 - Protocol and engine untouched. Tests: `solo-pause.test.ts`, `e2e/resume.spec.ts`.
 
+## Table comforts
+
+- Sound/haptics switches open from the table too (`FeedbackPrefs`, shared with Home).
+- `tablePresence.ts`: the screen stays on during a match (released after 5 min
+  without a tap or a move), and a hidden tab's title flags a waiting turn.
+- The whole-marriage answer gets 20 s instead of 10 s before a bot takes over.
+- Per-IP limits now key on the player: behind Cloudflare, `fly-client-ip` is a shared
+  edge address, so unrelated players shared one 20-room quota (production peaked at
+  exactly 20). See `server/src/clientIp.ts`; caps raised to 100 rooms / 512 sockets.
+- CI: the Playwright job runs again on every push/PR (it had been skipped since
+  2026-07-31 while GitHub-hosted runners were unavailable) and so gates Deploy.
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

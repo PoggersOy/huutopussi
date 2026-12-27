@@ -449,6 +449,7 @@
     "leaveConfirm": "A bot will play your hand. You can return from the home screen while the game is still on.",
     "imBack": "I'm back",
     "standings": "Standings",
+    "prefs": "Sound",
     "highBidLine": "High bid: {{amount}} — {{name}}"
   },
   "bubble": {

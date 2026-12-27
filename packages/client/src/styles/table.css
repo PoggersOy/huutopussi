@@ -160,6 +160,10 @@
   opacity: 0.8;
 }
 
+.thostbar__btn:not(:first-child, :last-child) {
+  border-radius: 0 0 var(--radius-2) var(--radius-2);
+}
+
 .thostbar__btn:first-child {
   border-left: 0;
   border-radius: 0 0 var(--radius-2) 0;

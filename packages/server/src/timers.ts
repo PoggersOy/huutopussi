@@ -2,7 +2,7 @@
  * timers.ts — timing policy + timer slot bookkeeping (plan §Reconnection).
  *
  *  - Per-turn deadline: seeds each new room's host-editable turn timeout (90 s
- *    default), capped at wholeAnswerMs (10 s) for the awaitWholeAnswer choice.
+ *    default), capped at wholeAnswerMs (20 s) for the awaitWholeAnswer choice.
  *    On expiry the away seat is marked botControlled and the bot runner acts,
  *    in EVERY phase (bidding/exchange/declarations/play alike) — UNLESS the
  *    room's host has turned autoplay off, in which case a present player has
@@ -54,7 +54,7 @@ export interface TimerConfig {
 
 export const DEFAULT_TIMER_CONFIG: TimerConfig = {
   turnMs: 90_000,
-  wholeAnswerMs: 10_000,
+  wholeAnswerMs: 20_000,
   // Floor only; the effective reconnect grace is at least the room's turn
   // budget (default 90 s == turnMs). See the graceMs field doc above.
   graceMs: 90_000,

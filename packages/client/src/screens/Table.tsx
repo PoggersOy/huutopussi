@@ -37,6 +37,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { CardBack, CardFace, CardStack } from '../components/CardFace';
 import { EmoteBar } from '../components/EmoteBar';
+import { FeedbackPrefs } from '../components/FeedbackPrefs';
 import { LearnGuide } from '../components/LearnGuide';
 import { useDismiss } from '../components/useDismiss';
 import { emoteById } from '../emotes';
@@ -59,6 +60,7 @@ import {
   ExchangeSheet,
   type PlayHint,
 } from './table/TableSheets';
+import { useKeepAwake, useTurnTitle } from './table/tablePresence';
 import { actorOf, feltSlot, SUIT_GLYPH, useNameOf } from './table/tableUtils';
 
 const BUBBLE_MS = 5_000;
@@ -288,6 +290,9 @@ export function Table() {
   const nameOf = useNameOf();
   const myTurnNow = seat !== null && turn !== null && turn.seat === seat;
   const turnArrivals = useTurnArrivals(myTurnNow);
+  const matchOn = view !== null && view.winnerSide === null;
+  useKeepAwake(matchOn && seat !== null, view);
+  useTurnTitle(matchOn && myTurnNow, `● ${t('table.yourTurn')} – ${t('app.title')}`);
 
   // Primitives the reveal/linger effects key off (computed before the early
   // return so the hooks below always run). `dealScored` = the final trick has
@@ -407,6 +412,9 @@ export function Table() {
   const dismissLeave = useDismiss(() => setConfirmLeave(false), confirmLeave);
   /** The on-demand full-standings overlay ("Näytä tilanne") is open. */
   const [showStandings, setShowStandings] = useState(false);
+  /** The sound/haptics panel is open. */
+  const [showPrefs, setShowPrefs] = useState(false);
+  const dismissPrefs = useDismiss(() => setShowPrefs(false), showPrefs);
   const feltRef = useFeltBottomInset();
 
   /** Tear down the connection and go home (used by leave / match-over exit). */
@@ -560,6 +568,13 @@ export function Table() {
             <button
               type="button"
               className="btn--ghost thostbar__btn"
+              onClick={() => setShowPrefs(true)}
+            >
+              {t('table.prefs')}
+            </button>
+            <button
+              type="button"
+              className="btn--ghost thostbar__btn"
               onClick={() => (isHost ? setConfirmStop(true) : setConfirmLeave(true))}
             >
               {isHost && !soloVsBots ? t('table.stop') : t('table.leave')}
@@ -707,6 +722,17 @@ export function Table() {
           nameOf={nameOf}
           onClose={() => setShowStandings(false)}
         />
+      )}
+      {showPrefs && (
+        <div className="overlay" role="dialog" aria-modal="true" {...dismissPrefs}>
+          <div className="overlay__panel stack">
+            <h2>{t('table.prefs')}</h2>
+            <FeedbackPrefs />
+            <button type="button" className="btn--ghost" onClick={() => setShowPrefs(false)}>
+              {t('common.close')}
+            </button>
+          </div>
+        </div>
       )}
       {confirmStop && (
         <div className="overlay" role="dialog" aria-modal="true" {...dismissStop}>

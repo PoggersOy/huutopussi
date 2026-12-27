@@ -121,17 +121,31 @@ async function tryClick(loc: Locator): Promise<boolean> {
 }
 
 /**
- * Tap a hand-fan card on its VISIBLE LEFT SLIVER, not its centre. The fan
- * overlaps cards (down to ~40 % of a card's width per strip before it splits
- * into two rows), so a card's centre is usually covered by the neighbour
- * stacked on top of it. The fan resolves a tap to the card whose face is
- * visible under the finger, so a centre click would pick that neighbour. Each
- * card's left edge is on top of (and clear of) its neighbours, so that is where
- * a human taps and where we click. Mirrors tryClick's swallow-and-retry.
+ * Tap a hand-fan card where its face is actually VISIBLE. Cards overlap and are
+ * rotated, so neither the centre nor a fixed offset is safe: both can land on a
+ * neighbour (or, for a tilted card, outside it). Like a human, find a spot that
+ * shows this card — the middle one of all such spots — and tap there. Mirrors
+ * tryClick's swallow-and-retry.
  */
 async function tapCard(loc: Locator): Promise<boolean> {
   try {
-    await loc.first().click({ position: { x: 5, y: 24 }, timeout: 1_500 });
+    const position = await loc.first().evaluate(
+      (el) => {
+        const r = el.getBoundingClientRect();
+        const spots: { x: number; y: number }[] = [];
+        for (let x = 2; x < r.width; x += 4) {
+          for (let y = 2; y < r.height; y += 8) {
+            const hit = document.elementFromPoint(r.left + x, r.top + y);
+            if (hit !== null && el.contains(hit)) spots.push({ x, y });
+          }
+        }
+        return spots[Math.floor(spots.length / 2)] ?? null;
+      },
+      undefined,
+      { timeout: 1_500 },
+    );
+    if (position === null) return false;
+    await loc.first().click({ position, timeout: 1_500 });
     return true;
   } catch {
     return false;
@@ -141,7 +155,7 @@ async function tapCard(loc: Locator): Promise<boolean> {
 async function firstEnabled(loc: Locator): Promise<Locator | null> {
   const el = loc.first();
   if ((await el.count()) === 0) return null;
-  const enabled = await el.isEnabled().catch(() => false);
+  const enabled = await el.isEnabled({ timeout: 1_500 }).catch(() => false);
   return enabled ? el : null;
 }
 
@@ -205,10 +219,8 @@ export async function actOnce(page: Page, state: DriverState): Promise<void> {
       return;
     }
 
-    // Contract: announce the minimum the stepper starts at.
-    const contractBtn = await firstEnabled(
-      sheet.getByRole('button', { name: /^Announce contract \d+$/ }),
-    );
+    // Contract: keep it at the winning bid.
+    const contractBtn = await firstEnabled(sheet.getByRole('button', { name: /^Keep \d+$/ }));
     if (contractBtn !== null) {
       await tryClick(contractBtn);
       return;
@@ -217,7 +229,7 @@ export async function actOnce(page: Page, state: DriverState): Promise<void> {
     // Exchange give/return: the Confirm button exists only for the actor.
     const confirmBtn = sheet.getByRole('button', { name: /^Confirm/ });
     if (await confirmBtn.count()) {
-      if (await confirmBtn.first().isEnabled()) {
+      if ((await firstEnabled(confirmBtn)) !== null) {
         await tryClick(confirmBtn);
       } else {
         // Select one more card in the fan (all cards are tappable toggles here).
@@ -263,7 +275,7 @@ async function playAnyLegalCard(page: Page): Promise<void> {
   const card = await enabled
     .first()
     .locator('svg')
-    .getAttribute('data-card')
+    .getAttribute('data-card', { timeout: 1_500 })
     .catch(() => null);
   if (card === null) return;
   // Pin the button by card code so re-renders between taps cannot swap cards.

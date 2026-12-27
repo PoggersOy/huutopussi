@@ -35,6 +35,8 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     locale: 'en-US',
+    // Without this an action on an element that just left the page waits forever.
+    actionTimeout: 15_000,
     trace: 'retain-on-failure',
   },
   projects: [
