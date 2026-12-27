@@ -661,8 +661,16 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     if (matchmakingOpen.get(key) === room.code) matchmakingOpen.delete(key);
   }
 
-  function reserveRoomForIp(roomId: string, ip: string): boolean {
+  /**
+   * Admit one new room, called only once nothing else can refuse the request.
+   * The caller's own quota is settled first (at the expense of their own paused
+   * room), so an address over its quota can never evict someone else's match.
+   */
+  function admitRoom(roomId: string, ip: string): boolean {
     if ((liveRoomsByIp.get(ip) ?? 0) >= maxRoomsPerIp && !evictPausedRoom(ip)) return false;
+    // Global cap: an unauthenticated client can't spin up unbounded rooms (each
+    // persists a Room + Session to disk).
+    if (rooms.size >= maxRooms && !evictPausedRoom()) return false;
     const count = liveRoomsByIp.get(ip) ?? 0;
     roomCreatorIp.set(roomId, ip);
     liveRoomsByIp.set(ip, count + 1);
@@ -1519,9 +1527,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     matchmaking: RoomMatchmaking,
     remoteIp: string,
   ): Room | null {
-    if (rooms.size >= maxRooms && !evictPausedRoom()) return null;
     const roomId = randomUUID();
-    if (!reserveRoomForIp(roomId, remoteIp)) return null;
+    if (!admitRoom(roomId, remoteIp)) return null;
     const code = generateRoomCode((c) => rooms.has(c));
     const room = createRoom({
       id: roomId,
@@ -1758,12 +1765,6 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     // optional hello config is applied like a lobby setConfig patch on top of
     // the default ruleset; an invalid patch refuses room creation (the client
     // may re-hello).
-    if (rooms.size >= maxRooms && !evictPausedRoom()) {
-      // Global room cap: refuse new-room creation so an unauthenticated client
-      // can't spin up unbounded rooms (each persists a Room + Session to disk).
-      sendJson(sock, { t: 'error', code: 'error.serverBusy' });
-      return;
-    }
     let config = defaultConfig();
     if (msg.config !== undefined) {
       const applied = applyConfigPatch(config, msg.config);
@@ -1774,7 +1775,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       config = applied.config;
     }
     const roomId = randomUUID();
-    if (!reserveRoomForIp(roomId, remoteIp)) {
+    if (!admitRoom(roomId, remoteIp)) {
       sendJson(sock, { t: 'error', code: 'error.serverBusy' });
       return;
     }

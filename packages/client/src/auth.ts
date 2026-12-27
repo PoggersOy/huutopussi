@@ -15,6 +15,7 @@
  * a visitor shows intent to sign in — so no Google script or cookie touches
  * anyone who never signs in, and the app sets no cookies of its own at all.
  */
+import { clearResume } from './resume';
 import { type AuthUser, authApply } from './store';
 
 const AUTH_KEY = 'hp:auth';
@@ -214,6 +215,7 @@ export function signOut(): void {
     });
   }
   clearStoredToken();
+  clearResume();
   window.google?.accounts.id.disableAutoSelect();
   authApply.setUser(null);
 }
@@ -239,6 +241,7 @@ export async function deleteAccount(): Promise<boolean> {
   }
   if (ok) {
     clearStoredToken();
+    clearResume();
     window.google?.accounts.id.disableAutoSelect();
     authApply.setUser(null);
   }

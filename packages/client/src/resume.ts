@@ -57,6 +57,11 @@ export function forgetResume(code: string): void {
   save(load(Date.now()).filter((e) => e.code !== code));
 }
 
+/** Signing out ends this device's claim to every remembered seat. */
+export function clearResume(): void {
+  save([]);
+}
+
 /** This device's token for a room: the tab's own, else the remembered one. */
 export function resumeToken(code: string): string | null {
   return loadSessionToken(code) ?? load(Date.now()).find((e) => e.code === code)?.token ?? null;

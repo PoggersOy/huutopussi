@@ -145,3 +145,27 @@ test.each([
   early.close();
   next.close();
 });
+
+test('a refused request never evicts someone else’s paused match', async () => {
+  const port = await boot({ maxRooms: 2, maxRoomsPerIp: 1 });
+  const { host, room } = await startSolo(port);
+  host.terminate();
+  await waitFor(() => room.emptySince !== null);
+  await sleep(120); // evictable
+
+  const from = async (ip: string): Promise<TestClient> =>
+    TestClient.connect(port, { 'fly-client-ip': ip });
+  // Another address uses its whole quota (the global cap is now reached too).
+  const other = await from('203.0.113.7');
+  expect((await other.hello({ nickname: 'other' })).t).toBe('welcome');
+  const greedy = await from('203.0.113.7');
+  expect((await greedy.hello({ nickname: 'greedy' })).t).toBe('error');
+  // An invalid config is refused before anything is evicted.
+  const invalid = await from('203.0.113.8');
+  expect((await invalid.hello({ config: { players: 4, talonSize: 3 } })).t).toBe('error');
+  expect(room.closed).toBe(false);
+
+  other.close();
+  greedy.close();
+  invalid.close();
+});
