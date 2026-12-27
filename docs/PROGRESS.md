@@ -414,6 +414,18 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
   the "app installed" toast is gone and other toasts stay off the hand.
 - Home leads with the bot match (89 % of games).
 
+## Bots open the bidding
+
+- Production (30 days): bots answered a human's bid 48–62 % of the time but opened
+  the auction themselves in ~1 % of chances, so a person declared 64 % of 4p deals and
+  22 % had no declarer. New `openConfidence` / `openConfidence3p` thresholds; Easy
+  bids with a smaller cushion.
+- New `pnpm --filter @hp/bots auction`: a simulated person (tuned to production bidding
+  rates) against a level. 4p medium, before → after: opponents declare 15 → 36 %, own
+  partner 6 → 16 %, nobody 28 → 8 %. Match win rate for the person rises ~6 points.
+- Fixed on the way: in 2-3p the bots took it as certain that a declarer still held
+  every talon card, even after discarding, which left the expert without a search.
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

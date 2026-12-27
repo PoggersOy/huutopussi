@@ -127,7 +127,7 @@ evaluation and the client presentation. It performs no I/O and owns no clock.
 | `play.ts` | Memory-aware card play (medium+): draw trumps, cash safe masters, partner ruffs, safe winners, smears. |
 | `evaluate.ts` / `calibration.ts` | Hand features + linear models fitted offline (`calibrate.ts`, generated `calibration.ts`); EV-based bidding and contract. |
 | `search.ts` | Expert level: determinized Monte Carlo — samples hidden hands consistent with the view + memory, plays candidates out with the engine. |
-| `arena.ts` / `calibrate.ts` | CLIs: duplicate-deal level-vs-level strength measurement; model fitting. |
+| `arena.ts` / `auction.ts` / `calibrate.ts` | CLIs: duplicate-deal level-vs-level strength measurement; what a person experiences in the bidding against a level; model fitting. |
 | `prng.ts` | Seeded `mulberry32` + sampling helpers. All fuzz randomness flows through here → games reproduce from `(seed, gameIndex)`. |
 | `sim.ts` | The **fuzz/sim CLI** (`pnpm sim`). Plays full bot matches through the engine's public entry points and checks 9 invariants after **every** event. See [`TESTING.md`](TESTING.md). |
 

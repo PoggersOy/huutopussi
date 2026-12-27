@@ -192,10 +192,14 @@ export function knowledgeOf(view: PlayerView, memory: DealMemory): Knowledge {
     for (const c of returned) place(partner, c);
   }
 
-  // Taken open talon: the declarer holds those faces (minus own discards,
-  // which only the declarer itself can know — and then they are in `hand`).
+  // Taken open talon: the declarer holds those faces — but once they have
+  // discarded, only the aces and tens for certain (those can't be discarded);
+  // any other face may be lying in the discard pile.
   if (memory.talonSeen && deal.declarer !== null && config.players !== 4) {
-    for (const c of memory.talonSeen) place(deal.declarer, c);
+    const discarded = (deal.discardedCount ?? 0) > 0;
+    for (const c of memory.talonSeen) {
+      if (!discarded || rankOf(c) === 'A' || rankOf(c) === '10') place(deal.declarer, c);
+    }
   }
 
   // Declarations: own → the declarer holds K+Q; wholeAsk → the answering

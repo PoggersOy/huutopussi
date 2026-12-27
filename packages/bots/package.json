@@ -12,7 +12,8 @@
     "test": "vitest run --passWithNoTests",
     "sim": "tsx src/sim.ts",
     "calibrate": "tsx src/calibrate.ts",
-    "arena": "tsx src/arena.ts"
+    "arena": "tsx src/arena.ts",
+    "auction": "tsx src/auction.ts"
   },
   "dependencies": {
     "@hp/engine": "workspace:*"

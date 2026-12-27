@@ -159,4 +159,26 @@ describe('knowledgeOf', () => {
     expect(k.excluded[1].has('D6')).toBe(true);
     expect(k.held[0].has('HA')).toBe(true);
   });
+
+  // Regression: assuming all three talon cards stayed in hand gave the expert
+  // impossible worlds (more "known" cards than the seat holds) and no search.
+  it('does not assume a declarer kept talon cards they may have discarded', () => {
+    const phase: DealPhase = { name: 'lead', leader: 0, canDeclare: false } as DealPhase;
+    const base = view(['S6'], phase, { declarer: 1, talonSeen: ['C7', 'H10', 'DA'] });
+    const threeP: PlayerView = {
+      ...base,
+      config: { ...base.config, players: 3, talonSize: 3 },
+      deal: { ...(base.deal as DealView), discardedCount: 3 },
+    };
+    const m = new DealMemory();
+    m.observe(threeP);
+    // Aces and tens can't be discarded, so those are certain; the seven isn't.
+    expect([...knowledgeOf(threeP, m).held[1]].sort()).toEqual(['DA', 'H10']);
+
+    const before: PlayerView = {
+      ...threeP,
+      deal: { ...(threeP.deal as DealView), discardedCount: null },
+    };
+    expect(knowledgeOf(before, m).held[1].has('C7')).toBe(true);
+  });
 });

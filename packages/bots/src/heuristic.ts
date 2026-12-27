@@ -17,7 +17,8 @@
  *            still slipping on some card plays.
  *   hard   — the same calibrated EV bidding with no caution margin, the
  *            EV-optimal contract, and flawless memory-aware play.
- *   (medium and up also CONTEST an opponent's bid when they'd probably make
+ *   (medium and up also OPEN with a hand that very likely makes the minimum —
+ *   see `openConfidence` — and CONTEST an opponent's bid when they'd probably make
  *   a contract at the next price — see `contestConfidence`.)
  *   expert — hard's bidding plus determinized Monte Carlo search
  *            (search.ts) for every card play and the contract: it imagines
@@ -111,6 +112,19 @@ export interface SkillProfile {
    * 4p bar and 3p auctions went one-sided; a lower bar keeps them lively.
    */
   contestConfidence3p: number;
+  /**
+   * Opening, the way people actually bid: while nobody has bid yet, open when
+   * P(raw total ≥ minimum bid) ≥ this. 0 = pure expected value, which under
+   * illisoft scoring practically never opens (an all-pass deal pays everyone
+   * their uncapped points): in production bots opened 1 % of their chances, so
+   * every deal was either the human's or nobody's. Measure with `pnpm auction`.
+   */
+  openConfidence: number;
+  /**
+   * The same threshold without a partner (2-3p), where the talon helps less
+   * than four exchanged cards do and make probabilities run lower.
+   */
+  openConfidence3p: number;
   /** Points knocked off our estimate because an opponent is bidding. */
   contestDiscount: number;
   /**
@@ -123,7 +137,7 @@ export interface SkillProfile {
 const SKILL: Record<BotDifficulty | 'rollout', SkillProfile> = {
   easy: {
     bidding: 'naive',
-    bidMargin: 30,
+    bidMargin: 15,
     completionCredit: 0,
     partnerBidBonus: 0,
     contract: 'naive',
@@ -133,6 +147,8 @@ const SKILL: Record<BotDifficulty | 'rollout', SkillProfile> = {
     samples: 0,
     contestConfidence: 0,
     contestConfidence3p: 0,
+    openConfidence: 0,
+    openConfidence3p: 0,
     contestDiscount: 15,
     smearConfidence: 0.75,
   },
@@ -148,6 +164,8 @@ const SKILL: Record<BotDifficulty | 'rollout', SkillProfile> = {
     samples: 0,
     contestConfidence: 0.7,
     contestConfidence3p: 0.6,
+    openConfidence: 0.93,
+    openConfidence3p: 0.75,
     contestDiscount: 15,
     smearConfidence: 0.75,
   },
@@ -163,6 +181,8 @@ const SKILL: Record<BotDifficulty | 'rollout', SkillProfile> = {
     samples: 0,
     contestConfidence: 0.75,
     contestConfidence3p: 0.6,
+    openConfidence: 0.93,
+    openConfidence3p: 0.75,
     contestDiscount: 15,
     smearConfidence: 0.75,
   },
@@ -178,6 +198,8 @@ const SKILL: Record<BotDifficulty | 'rollout', SkillProfile> = {
     samples: 24,
     contestConfidence: 0.75,
     contestConfidence3p: 0.6,
+    openConfidence: 0.93,
+    openConfidence3p: 0.75,
     contestDiscount: 15,
     smearConfidence: 0.75,
   },
@@ -194,6 +216,8 @@ const SKILL: Record<BotDifficulty | 'rollout', SkillProfile> = {
     samples: 0,
     contestConfidence: 0,
     contestConfidence3p: 0,
+    openConfidence: 0,
+    openConfidence3p: 0,
     contestDiscount: 15,
     smearConfidence: 0.75,
   },
@@ -462,6 +486,11 @@ export class HeuristicBot implements Actor {
       // An opponent's bid means strength against us: discount our estimate.
       const p = makeProbability(deal.hand, config, hint.min, bonus - this.skill.contestDiscount);
       if (p !== null && p >= confidence) return true;
+    }
+    const openAt = config.players === 4 ? this.skill.openConfidence : this.skill.openConfidence3p;
+    if (phase.name === 'bidding' && phase.highBid === null && openAt > 0) {
+      const p = makeProbability(deal.hand, config, hint.min, bonus);
+      if (p !== null && p >= openAt) return true;
     }
     const values = bidValues(deal.hand, config, hint.min, bonus, contested);
     if (!values) return null;

@@ -26,7 +26,8 @@ import {
   validateAction,
 } from '@hp/engine';
 import { describe, expect, it } from 'vitest';
-import { HeuristicBot } from '../src/heuristic.js';
+import { auction } from '../src/auction.js';
+import { type BotDifficulty, HeuristicBot } from '../src/heuristic.js';
 import { mulberry32, shuffle } from '../src/prng.js';
 
 function makeView(hand: Card[], phase: DealPhase, over: Partial<DealView> = {}): PlayerView {
@@ -279,6 +280,15 @@ describe('HeuristicBot bidding', () => {
     },
   ];
 
+  const openPhase: DealPhase = {
+    name: 'bidding',
+    turn: 0,
+    highBid: null,
+    passed: [],
+    firstTurnTaken: [],
+    excluded: [],
+  };
+
   it('passes a hopeless hand', () => {
     const junk: Card[] = ['H9', 'H8', 'H7', 'D9', 'D8', 'C9', 'C8', 'S9', 'S8'];
     const view = makeView(junk, biddingPhase, { bid: { seat: 1, amount: 50 }, declarer: null });
@@ -374,6 +384,30 @@ describe('HeuristicBot bidding', () => {
     };
     expect(sharpBot().onTurn(view, bidHint({ min: 65, max: 420 }))).toEqual({ type: 'pass' });
   });
+
+  // In production bots opened 1 % of their chances, so every deal was the
+  // human's or nobody's: a good hand must open even though passing has more EV.
+  it('opens the auction with a good hand, and still passes a poor one', () => {
+    const good: Card[] = ['HA', 'HK', 'H10', 'DA', 'DQ', 'D10', 'SA', 'C8', 'C7'];
+    const junk: Card[] = ['H9', 'H8', 'H7', 'D9', 'D8', 'C9', 'C8', 'S9', 'S8'];
+    const act = (hand: Card[], level: BotDifficulty, tune = {}) =>
+      new HeuristicBot(mulberry32(1), level, tune).onTurn(
+        { ...makeView(hand, openPhase, { bid: null, declarer: null }), config: ILLISOFT_RULES },
+        bidHint({ min: 60, max: 420 }),
+      );
+    for (const level of ['medium', 'hard', 'expert'] as const) {
+      expect(act(good, level)).toEqual({ type: 'bid', amount: 60 });
+      expect(act(junk, level)).toEqual({ type: 'pass' });
+    }
+    expect(act(good, 'hard', { openConfidence: 0 })).toEqual({ type: 'pass' });
+  });
+
+  it('gives a person company in the auction (simulated tables)', () => {
+    const table = auction({ level: 'medium', players: 4, deals: 150, seed: 3 });
+    expect(table.nobody).toBeLessThan(0.18);
+    expect(table.opponents).toBeGreaterThan(0.25);
+    expect(table.botMade).toBeGreaterThan(0.7);
+  }, 30_000);
 
   it('calibrated levels bid a dominant hand and pass junk', () => {
     const strong: Card[] = ['HA', 'HK', 'HQ', 'H10', 'DA', 'D10', 'SA', 'CA', 'C10'];
