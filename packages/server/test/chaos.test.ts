@@ -54,7 +54,12 @@ test('chaos match completes with consistent views', async () => {
     host.lobby({ type: 'setConfig', patch: { winTarget: 100 } });
     await ack;
   }
-  for (const seat of [1, 2, 3] as Seat[]) {
+  // A second human (who walks away below) keeps this a MULTI-human match, where
+  // absent seats are bot-filled; a solo match would pause instead.
+  const second = await TestClient.connect(port);
+  await second.hello({ roomCode: code, nickname: 'second' });
+  expect(second.seat).toBe(1);
+  for (const seat of [2, 3] as Seat[]) {
     const ack = host.next(
       (m) => m.t === 'room' && m.room.seats[seat]?.kind === 'bot',
       10_000,
@@ -75,6 +80,7 @@ test('chaos match completes with consistent views', async () => {
 
   // Host walks away: seat 0 becomes botControlled after the turn deadline.
   host.terminate();
+  second.terminate();
 
   let comparisons = 0;
   let spectator: TestClient | null = null;
@@ -85,10 +91,8 @@ test('chaos match completes with consistent views', async () => {
     if (room.closed) throw new Error('room closed during chaos');
     if (Date.now() - start > 100_000) throw new Error('chaos match did not complete in time');
 
-    // Solo-vs-bots is player-paced between deals: the server arms no auto-advance
-    // timer (see isSoloVsBots), so the sole human must send `nextDeal` ("Jatka")
-    // or a match that needs more than one deal to reach winTarget never finishes.
-    // Drive it here, reconnecting the host if it dropped so it can issue it.
+    // Skip the between-deals countdown with `nextDeal`, reconnecting the host if
+    // it dropped so it can issue it (the server's auto-advance may win the race).
     if (room.match.deal?.phase.name === 'scored') {
       if (!hostConnected) {
         host = await TestClient.connect(port);

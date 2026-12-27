@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { createServer, type HpServer } from '../src/index.js';
 import type { Room } from '../src/rooms.js';
 import type { Session } from '../src/sessions.js';
-import { sleep, TestClient } from './helpers.js';
+import { attachDriver, sleep, TestClient } from './helpers.js';
 
 let server: HpServer;
 let port: number;
@@ -42,8 +42,8 @@ function seatSession(room: Room, seat: Seat): Session | null {
   return null;
 }
 
-async function fillBotsAndStart(host: TestClient): Promise<void> {
-  for (const seat of [1, 2, 3] as Seat[]) {
+async function fillBotsAndStart(host: TestClient, botSeats: Seat[] = [1, 2, 3]): Promise<void> {
+  for (const seat of botSeats) {
     const ack = host.next(
       (m) => m.t === 'room' && m.room.seats[seat]?.kind === 'bot',
       10_000,
@@ -117,7 +117,11 @@ test('disconnect with autoplay off broadcasts the newly armed grace deadline', a
   );
   host.lobby({ type: 'setTableSettings', patch: { autoplay: false } });
   await off;
-  await fillBotsAndStart(host);
+  // Someone else is waiting (a solo-vs-bots match would pause instead).
+  const guest = await TestClient.connect(port);
+  await guest.hello({ roomCode: code, nickname: 'guest' });
+  attachDriver(guest);
+  await fillBotsAndStart(host, [2, 3]);
   await waitHostTurn(host);
 
   // A spectator keeps the room alive and observes the authoritative deadline.
@@ -139,6 +143,7 @@ test('disconnect with autoplay off broadcasts the newly armed grace deadline', a
   expect(observed.turn?.deadline as number).toBeGreaterThan(before);
 
   observer.close();
+  guest.close();
 });
 
 test('setTableSettings applies a new turn timeout to the live turn', async () => {

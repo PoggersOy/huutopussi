@@ -12,8 +12,11 @@
  *    to reconnect before autoplay kicks in, even with autoplay off, so one
  *    dropped player can't freeze the table; a disconnect off-turn pauses nothing.
  *  - Reconnect reclaims the seat immediately, re-arming a full fresh turn.
+ *  - EXCEPT solo-vs-bots: nobody is waiting on the only human, so a disconnect
+ *    PAUSES their turn (no deadline, no fill-in bot) until they come back.
  *  - A room with zero connected humans for idleCloseMs (15 min) is persisted
- *    as abandoned and closed.
+ *    as abandoned and closed; a paused solo match is kept for soloIdleCloseMs
+ *    (24 h), but may be evicted after idleCloseMs if a room cap is reached.
  *
  * The actual game consequences live in server.ts; this module owns the
  * numbers and the Room timer slots so they are impossible to leak.
@@ -43,6 +46,8 @@ export interface TimerConfig {
   redealDelayMs: number;
   /** Zero connected humans for this long -> room abandoned + closed. */
   idleCloseMs: number;
+  /** The same for a running solo-vs-bots match: how long a paused game is kept. */
+  soloIdleCloseMs: number;
   /** Humanizing bot delay range [min, max] ms. */
   botDelayMs: [number, number];
 }
@@ -56,6 +61,7 @@ export const DEFAULT_TIMER_CONFIG: TimerConfig = {
   nextDealDelayMs: 20_000,
   redealDelayMs: 5_000,
   idleCloseMs: 15 * 60_000,
+  soloIdleCloseMs: 24 * 60 * 60_000,
   botDelayMs: [500, 1200],
 };
 

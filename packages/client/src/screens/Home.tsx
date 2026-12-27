@@ -12,7 +12,7 @@ import type { BotDifficulty, ConfigPatch } from '@hp/protocol';
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchMatchmaking, type MatchmakingBucket } from '../api';
+import { fetchMatchmaking, type MatchmakingBucket, type OpenRoom } from '../api';
 import { AuthPanel } from '../components/AuthPanel';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { resolveDefaultConfig } from '../defaultRuleConfig';
@@ -26,6 +26,8 @@ import {
 } from '../feedback';
 import { LANGUAGES, setLanguage } from '../i18n';
 import { installAvailable, promptInstall, subscribeInstall } from '../install';
+import { probeOpenRooms } from '../openRooms';
+import { adoptResume } from '../resume';
 import { resolveConfigForPlayers } from '../rules';
 import { connect, findMatch, sendLobby } from '../socket';
 import { useStore } from '../store';
@@ -158,6 +160,18 @@ export function Home() {
   // remembered toggle while signed out, so the choice survives sign-in/out and
   // the moment before auth has loaded.
 
+  // An unfinished match this device can return to (newest first).
+  const [resumable, setResumable] = useState<OpenRoom | null>(null);
+  useEffect(() => {
+    let active = true;
+    void probeOpenRooms().then((open) => {
+      if (active) setResumable(open.find((r) => r.status === 'playing') ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Poll live waiting counts per bucket while on Home.
   useEffect(() => {
     let active = true;
@@ -230,6 +244,11 @@ export function Home() {
     if (trimmed !== '') navigate(`/r/${trimmed}`);
   }
 
+  function onResume(roomCode: string): void {
+    adoptResume(roomCode);
+    navigate(`/r/${roomCode}`);
+  }
+
   const busy = pending !== null;
 
   return (
@@ -256,6 +275,30 @@ export function Home() {
       </header>
 
       <main className="screen__main">
+        {resumable !== null && (
+          <section className="mode-card mode-card--resume">
+            <div className="mode-card__head">
+              <span className="mode-card__icon" aria-hidden="true">
+                ⏸️
+              </span>
+              <div className="mode-card__text">
+                <h2 className="mode-card__title">{t('home.resume.title')}</h2>
+                <p className="dim mode-card__desc">
+                  {t('home.resume.desc', { count: resumable.seatsTotal })}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn--primary"
+              onClick={() => onResume(resumable.code)}
+              disabled={busy}
+            >
+              {t('home.resume.action')}
+            </button>
+          </section>
+        )}
+
         {/* Shared config: who you are + how many at the table. */}
         <div className="panel stack">
           <label className="stack">

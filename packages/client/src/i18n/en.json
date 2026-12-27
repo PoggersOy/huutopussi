@@ -20,6 +20,11 @@
     "nickname": "Nickname",
     "nicknamePlaceholder": "Your name",
     "chooseMode": "How do you want to play?",
+    "resume": {
+      "title": "Unfinished game",
+      "desc": "Your {{count}}-player game is waiting for you.",
+      "action": "Continue game"
+    },
     "online": {
       "title": "Find a game",
       "desc": "Play against real opponents online.",
@@ -435,11 +440,13 @@
     "secondsShort": "s",
     "timeLeft": "{{n}} seconds left to act",
     "stop": "Stop game",
+    "pause": "Continue later",
+    "pauseInfo": "The game is paused and you can continue it from the home screen for 24 hours. If you stop the game, you can’t return to it.",
     "stopTitle": "Stop the game?",
     "stopConfirm": "This ends the game for everyone and closes the room.",
     "leave": "Leave game",
     "leaveTitle": "Leave the game?",
-    "leaveConfirm": "A bot will play your hand. You can rejoin any time with the room link.",
+    "leaveConfirm": "A bot will play your hand. You can return from the home screen while the game is still on.",
     "imBack": "I'm back",
     "standings": "Standings",
     "highBidLine": "High bid: {{amount}} — {{name}}"

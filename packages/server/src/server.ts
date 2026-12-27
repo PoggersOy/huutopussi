@@ -553,6 +553,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       return;
     }
     const budget = humanTurnBudgetMs(room, state);
+    // Solo-vs-bots: nobody is waiting, so an absent player's turn simply pauses.
+    if (isPausedSolo(room, s)) return;
     if (!isConnected(s)) {
       // Disconnected human: give them at least a full turn to reconnect before
       // autoplay, even when autoplay is off, so one dropped player can't freeze
@@ -565,6 +567,11 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     if (budget === null) return; // autoplay off: a present player has unlimited time.
     room.turnDeadline = Date.now() + budget;
     scheduleTurnExpiry(room, budget, () => onTurnExpired(room, actor));
+  }
+
+  /** The only human of a running solo-vs-bots match is away: the game waits. */
+  function isPausedSolo(room: Room, session: Session): boolean {
+    return room.status === 'playing' && isSoloVsBots(room) && !isConnected(session);
   }
 
   function onTurnExpired(room: Room, seat: Seat): void {
@@ -623,7 +630,28 @@ export function createServer(opts: ServerOpts = {}): HpServer {
 
   function armIdleTimerIfEmpty(room: Room): void {
     if (room.closed || anyHumanConnected(room)) return;
-    startIdleTimer(room, cfg.idleCloseMs, () => closeRoom(room));
+    room.emptySince ??= Date.now();
+    const paused = room.status === 'playing' && isSoloVsBots(room);
+    startIdleTimer(room, paused ? cfg.soloIdleCloseMs : cfg.idleCloseMs, () => closeRoom(room));
+  }
+
+  /**
+   * Paused solo matches are kept as a courtesy, never at the expense of someone
+   * who wants to play now: when a room cap is hit, close the one that has been
+   * empty longest (and at least idleCloseMs). `ip` limits the search to rooms
+   * reserved by that address. Returns true if a room was freed.
+   */
+  function evictPausedRoom(ip?: string): boolean {
+    const cutoff = Date.now() - cfg.idleCloseMs;
+    let oldest: Room | null = null;
+    for (const room of roomsById.values()) {
+      if (room.emptySince === null || room.emptySince > cutoff || anyHumanConnected(room)) continue;
+      if (ip !== undefined && roomCreatorIp.get(room.id) !== ip) continue;
+      if (oldest === null || room.emptySince < (oldest.emptySince ?? 0)) oldest = room;
+    }
+    if (oldest === null) return false;
+    closeRoom(oldest);
+    return true;
   }
 
   /** Drop a matchmade room from the bucket registry if it is the open one. */
@@ -634,8 +662,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
   }
 
   function reserveRoomForIp(roomId: string, ip: string): boolean {
+    if ((liveRoomsByIp.get(ip) ?? 0) >= maxRoomsPerIp && !evictPausedRoom(ip)) return false;
     const count = liveRoomsByIp.get(ip) ?? 0;
-    if (count >= maxRoomsPerIp) return false;
     roomCreatorIp.set(roomId, ip);
     liveRoomsByIp.set(ip, count + 1);
     return true;
@@ -1370,6 +1398,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       }
     }
     session.socket = sock;
+    room.emptySince = null;
     clearIdleTimer(room);
   }
 
@@ -1490,7 +1519,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     matchmaking: RoomMatchmaking,
     remoteIp: string,
   ): Room | null {
-    if (rooms.size >= maxRooms) return null;
+    if (rooms.size >= maxRooms && !evictPausedRoom()) return null;
     const roomId = randomUUID();
     if (!reserveRoomForIp(roomId, remoteIp)) return null;
     const code = generateRoomCode((c) => rooms.has(c));
@@ -1648,7 +1677,20 @@ export function createServer(opts: ServerOpts = {}): HpServer {
           // A returning player takes their seat back from the fill-in bot at
           // once — even mid-turn — and, if it's their turn, gets a full fresh
           // turn budget to think (never the tail of the bot's clock).
-          const rearmed = existing.botControlled ? reclaimSeat(room, existing) : false;
+          // A paused solo turn (see isPausedSolo) likewise restarts in full.
+          let rearmed = existing.botControlled ? reclaimSeat(room, existing) : false;
+          if (
+            !rearmed &&
+            room.status === 'playing' &&
+            room.match !== null &&
+            room.tableSettings.autoplay &&
+            room.timers.turn === null &&
+            isSoloVsBots(room) &&
+            expectedActor(room.match) === existing.seat
+          ) {
+            updateTurn(room);
+            rearmed = true;
+          }
           sendWelcome(existing, room);
           if (rearmed) {
             // Push the cleared away-flag AND the fresh deadline to everyone so
@@ -1716,7 +1758,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     // optional hello config is applied like a lobby setConfig patch on top of
     // the default ruleset; an invalid patch refuses room creation (the client
     // may re-hello).
-    if (rooms.size >= maxRooms) {
+    if (rooms.size >= maxRooms && !evictPausedRoom()) {
       // Global room cap: refuse new-room creation so an unauthenticated client
       // can't spin up unbounded rooms (each persists a Room + Session to disk).
       sendJson(sock, { t: 'error', code: 'error.serverBusy' });
@@ -1841,7 +1883,13 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     // took over and the table froze (see chaos.test.ts). Arming therefore only
     // happens for an autoplay-off room, where a present actor has no deadline at
     // all and one dropped player would otherwise freeze the table.
-    if (
+    if (isPausedSolo(room, session)) {
+      // Take the seat back from any fill-in bot and stop the clock: the match
+      // waits, exactly as it was left, for the only person playing it.
+      session.botControlled = false;
+      session.reclaimPending = false;
+      if (room.match && expectedActor(room.match) === session.seat) updateTurn(room);
+    } else if (
       room.status === 'playing' &&
       room.match &&
       session.seat !== null &&

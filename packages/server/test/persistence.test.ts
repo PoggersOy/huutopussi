@@ -120,6 +120,7 @@ test('room with zero connected humans is abandoned and closed after idle timeout
       nextDealDelayMs: 20,
       redealDelayMs: 10,
       idleCloseMs: 200,
+      soloIdleCloseMs: 200,
     },
   });
   try {

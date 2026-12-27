@@ -1,11 +1,13 @@
 /** Home recents / install affordance + History screen rendering. */
 import type { MatchSummary } from '@hp/protocol';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { recordRecentRoom, recordRoomHistory } from '../src/history';
 import i18n from '../src/i18n';
 import { initInstallPrompt, installAvailable, promptInstall } from '../src/install';
+import { rememberResume } from '../src/resume';
+import { sessionKey } from '../src/sessionToken';
 import { serverApply } from '../src/store';
 
 vi.mock('../src/socket', () => ({
@@ -13,13 +15,15 @@ vi.mock('../src/socket', () => ({
   sendAction: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
-  loadSessionToken: vi.fn((code: string) => `session-${code}`),
+  loadSessionToken: vi.fn(() => null),
   resync: vi.fn(),
 }));
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
   localStorage.clear();
+  sessionStorage.clear();
+  for (const code of ['AB2CD', 'QWXYZ']) rememberResume(code, `session-${code}`);
   serverApply.reset();
 });
 afterEach(() => {
@@ -36,6 +40,32 @@ describe('Home', () => {
     render(<App />);
     expect(screen.queryByText('Recent rooms')).toBeNull();
     expect(screen.queryByRole('button', { name: /AB2CD|QWXYZ/ })).toBeNull();
+  });
+
+  it('offers an unfinished match and hands its seat to this tab only on tap', async () => {
+    recordRecentRoom('AB2CD', Date.UTC(2026, 6, 1));
+    recordRecentRoom('QWXYZ', Date.UTC(2026, 6, 2));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: url === '/api/rooms',
+        json: async () => ({
+          rooms: [
+            { code: 'QWXYZ', status: 'finished', seatsFilled: 4, seatsTotal: 4 },
+            { code: 'AB2CD', status: 'playing', seatsFilled: 3, seatsTotal: 3 },
+          ],
+        }),
+      })),
+    );
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    const button = await screen.findByRole('button', { name: 'Continue game' });
+    expect(screen.getByText(/3-player game/)).toBeTruthy();
+    expect(sessionStorage.getItem(sessionKey('AB2CD'))).toBeNull();
+    fireEvent.click(button);
+    expect(sessionStorage.getItem(sessionKey('AB2CD'))).toBe('session-AB2CD');
+    expect(window.location.pathname).toBe('/r/AB2CD');
   });
 
   it('hides the install button by default', () => {

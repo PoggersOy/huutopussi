@@ -40,6 +40,7 @@ import { EmoteBar } from '../components/EmoteBar';
 import { LearnGuide } from '../components/LearnGuide';
 import { useDismiss } from '../components/useDismiss';
 import { emoteById } from '../emotes';
+import { forgetResume } from '../resume';
 import { disconnect, sendAction, sendLobby } from '../socket';
 import { type CompletedTrick, type EmoteBubble, type SpeechBubble, useStore } from '../store';
 import { layoutFan } from './table/fanLayout';
@@ -561,7 +562,7 @@ export function Table() {
               className="btn--ghost thostbar__btn"
               onClick={() => (isHost ? setConfirmStop(true) : setConfirmLeave(true))}
             >
-              {isHost ? t('table.stop') : t('table.leave')}
+              {isHost && !soloVsBots ? t('table.stop') : t('table.leave')}
             </button>
           </div>
         )}
@@ -710,8 +711,24 @@ export function Table() {
       {confirmStop && (
         <div className="overlay" role="dialog" aria-modal="true" {...dismissStop}>
           <div className="overlay__panel stack">
-            <h2>{t('table.stopTitle')}</h2>
-            <p className="tsheet__center">{t('table.stopConfirm')}</p>
+            <h2>{t(soloVsBots ? 'table.leaveTitle' : 'table.stopTitle')}</h2>
+            <p className="tsheet__center">
+              {t(soloVsBots ? 'table.pauseInfo' : 'table.stopConfirm')}
+            </p>
+            {/* Solo-vs-bots: just disconnecting pauses the match server-side;
+                Home offers it back ("Jatka peliä"). */}
+            {soloVsBots && (
+              <button
+                type="button"
+                className="btn--primary"
+                onClick={() => {
+                  setConfirmStop(false);
+                  leaveToHome();
+                }}
+              >
+                {t('table.pause')}
+              </button>
+            )}
             <button
               type="button"
               className="btn--danger"
@@ -723,6 +740,7 @@ export function Table() {
                 // the socket layer would reconnect forever and strand the host on
                 // the "reconnecting…" banner.
                 sendLobby({ type: 'stopMatch' });
+                forgetResume(room.code);
                 setConfirmStop(false);
                 leaveToHome();
               }}

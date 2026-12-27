@@ -20,6 +20,11 @@
     "nickname": "Nimimerkki",
     "nicknamePlaceholder": "Nimesi",
     "chooseMode": "Miten haluat pelata?",
+    "resume": {
+      "title": "Peli kesken",
+      "desc": "{{count}} pelaajan peli odottaa sinua.",
+      "action": "Jatka peliä"
+    },
     "online": {
       "title": "Etsi peli",
       "desc": "Pelaa oikeita pelaajia vastaan verkossa.",
@@ -435,11 +440,13 @@
     "secondsShort": "s",
     "timeLeft": "{{n}} sekuntia aikaa toimia",
     "stop": "Lopeta peli",
+    "pause": "Jatka myöhemmin",
+    "pauseInfo": "Peli jää tauolle, ja voit jatkaa sitä etusivulta vuorokauden ajan. Jos lopetat pelin, siihen ei voi palata.",
     "stopTitle": "Lopetetaanko peli?",
     "stopConfirm": "Tämä päättää pelin kaikilta ja sulkee huoneen.",
     "leave": "Poistu pelistä",
     "leaveTitle": "Poistutaanko pelistä?",
-    "leaveConfirm": "Botti pelaa korttisi. Voit palata milloin tahansa huonelinkillä.",
+    "leaveConfirm": "Botti pelaa korttisi. Voit palata etusivulta niin kauan kuin peli on käynnissä.",
     "imBack": "Olen takaisin",
     "standings": "Näytä tilanne",
     "highBidLine": "Korkein huuto: {{amount}} — {{name}}"

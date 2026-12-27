@@ -378,6 +378,20 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
   if traffic grows.
 - Verified: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm sim -- --games 500 --seed 42` green.
 
+## Solo pause + "Jatka peliä"
+
+- Production data (Nov 27 – Dec 27, 2026): in ~500 of 2 863 solo-vs-bots matches a
+  fill-in bot took over for the absent player, and only 24 of them came back.
+- **Server**: a solo match pauses when its only human disconnects (no fill-in bot,
+  no deadline) and is kept 24 h (`soloIdleCloseMs`), also across restarts. When a
+  per-IP/global room cap is hit, the longest-empty paused match is evicted.
+  Multi-human matches are unchanged.
+- **Client**: Home offers the newest unfinished match; the solo table's exit dialog
+  offers "Jatka myöhemmin" next to "Lopeta peli". Room tokens remain per-tab, with a
+  device-wide copy (`resume.ts`) used only when the player taps to continue — the
+  sessionStorage token died with the tab, so returning was impossible before.
+- Protocol and engine untouched. Tests: `solo-pause.test.ts`, `e2e/resume.spec.ts`.
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

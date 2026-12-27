@@ -6,8 +6,8 @@
  *  - Session tokens persisted in sessionStorage per room code, i.e. PER TAB: a
  *    reload or wake reconnects to the same seat, while a second tab of the same
  *    room in the same browser gets its OWN session — so two seats can be played
- *    side by side (e.g. host + a local second player). Trade-off vs localStorage:
- *    fully closing a tab drops its reconnect token (reopening rejoins fresh).
+ *    side by side (e.g. host + a local second player). A device-wide copy
+ *    (resume.ts) lets the player explicitly continue after closing the tab.
  *  - iOS suspend rule (docs/plan.md §3): on visibilitychange→visible and on
  *    pageshow we UNCONDITIONALLY refresh — resync over the live socket plus a
  *    watchdog that force-reconnects if the socket is a zombie (iOS kills
@@ -30,7 +30,11 @@ import {
 import { getAuthToken } from './auth';
 import { recordRoomHistory } from './history';
 import { isLearnActive, stopLearn, submitLearnAction } from './localMatch';
+import { rememberResume } from './resume';
+import { loadSessionToken, storeSessionToken } from './sessionToken';
 import { serverApply, useStore } from './store';
+
+export { loadSessionToken, sessionKey } from './sessionToken';
 
 // ── Tunables (exported for tests) ────────────────────────────────────────────
 
@@ -72,29 +76,6 @@ export const TERMINAL_ERROR_CODES: ReadonlySet<string> = new Set([
   'error.accountLocked',
   'error.rankedDuplicateAccount',
 ]);
-
-/** sessionStorage key holding this tab's session token for a room. */
-export function sessionKey(roomCode: string): string {
-  return `hp:session:${roomCode.toUpperCase()}`;
-}
-
-export function loadSessionToken(roomCode: string): string | null {
-  try {
-    // sessionStorage (not localStorage): the token is per-tab, so two tabs of
-    // the same room hold two independent seats instead of colliding on one.
-    return sessionStorage.getItem(sessionKey(roomCode));
-  } catch {
-    return null;
-  }
-}
-
-function storeSessionToken(roomCode: string, token: string): void {
-  try {
-    sessionStorage.setItem(sessionKey(roomCode), token);
-  } catch {
-    // Private mode etc. — session survives only as long as the socket.
-  }
-}
 
 // ── Connection singleton ─────────────────────────────────────────────────────
 
@@ -247,6 +228,7 @@ function handleMessage(msg: ServerMsg): void {
         desired.matchmaking = undefined;
       }
       storeSessionToken(msg.room.code, msg.sessionToken);
+      if (msg.seat !== null) rememberResume(msg.room.code, msg.sessionToken);
       serverApply.welcome(msg);
       break;
     case 'room':

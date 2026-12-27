@@ -757,6 +757,27 @@ describe('host stop game', () => {
     expect(disconnect).toHaveBeenCalled();
   });
 
+  it('lets a solo-vs-bots player pause without stopping the match', () => {
+    applyWelcome(makeView(makeDeal()), null);
+    act(() =>
+      serverApply.room({
+        t: 'room',
+        seq: 2,
+        room: {
+          ...room,
+          seats: room.seats.map((s) => (s.seat === 0 ? s : { ...s, kind: 'bot' as const })),
+        },
+      }),
+    );
+    render(<Table />, { wrapper: MemoryRouter });
+    fireEvent.click(screen.getByRole('button', { name: 'Leave game' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Stop game' })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue later' }));
+    expect(disconnect).toHaveBeenCalled();
+    expect(sendLobby).not.toHaveBeenCalled();
+  });
+
   it('hides the Stop button once the match is over', () => {
     applyWelcome(makeView(makeDeal(), { winnerSide: 0, scores: [505, 210] }), null);
     render(<Table />, { wrapper: MemoryRouter });

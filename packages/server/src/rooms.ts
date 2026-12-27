@@ -90,6 +90,8 @@ export interface Room {
   /** All sessions in the room (seated humans, bots, spectators/guests). */
   sessions: Map<string, Session>;
   timers: RoomTimerSlots;
+  /** Epoch ms when the last human disconnected; null while one is connected. */
+  emptySince: number | null;
   /** Epoch ms deadline of the current turn (TurnInfo.deadline), if any. */
   turnDeadline: number | null;
   /** Seat a bot action is currently scheduled for (guards double-scheduling). */
@@ -125,6 +127,7 @@ export function createRoom(init: {
     historyCache: null,
     sessions: new Map(),
     timers: { turn: null, bot: null, nextDeal: null, idle: null },
+    emptySince: null,
     turnDeadline: null,
     botPending: null,
     closed: false,

@@ -22,7 +22,8 @@ handling.
    opaque app token (`crypto.randomBytes(32)`). Only its **sha256 hash** is stored
    (`auth_tokens`, ~90-day expiry); revocation is a row delete.
 4. Client stores the app token in **localStorage** (`hp:auth`) — persistent across
-   tab close, deliberately separate from the per-tab room token in sessionStorage.
+   tab close, deliberately separate from the per-tab room token in sessionStorage
+   (whose device-wide copy, `hp:resume`, is used only for "Jatka peliä").
 5. The WS `hello` carries the app token as `auth`; the server resolves it to a
    `userId`, binds both the account and the token hash to the `Session`, and
    defaults the nickname to the Google name. A stale/invalid token degrades to

@@ -1525,6 +1525,10 @@ input::placeholder {
   border-radius: var(--radius-3);
 }
 
+.mode-card--resume {
+  border-color: var(--gold);
+}
+
 .mode-card__head {
   display: flex;
   align-items: center;

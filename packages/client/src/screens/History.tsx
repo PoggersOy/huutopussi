@@ -9,11 +9,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { fetchOpenRooms, type OpenRoom } from '../api';
+import type { OpenRoom } from '../api';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { MatchList } from '../components/MatchList';
-import { loadAllHistory, loadRecentRooms } from '../history';
-import { loadSessionToken } from '../socket';
+import { loadAllHistory } from '../history';
+import { probeOpenRooms } from '../openRooms';
+import { adoptResume } from '../resume';
 import { useStore } from '../store';
 
 /**
@@ -68,13 +69,8 @@ export function History() {
 
   // Probe the rooms this device remembers; keep only the ones still live.
   useEffect(() => {
-    const rooms = loadRecentRooms().flatMap((r) => {
-      const sessionToken = loadSessionToken(r.code);
-      return sessionToken === null ? [] : [{ code: r.code, sessionToken }];
-    });
-    if (rooms.length === 0) return;
     let cancelled = false;
-    void fetchOpenRooms(rooms).then((open) => {
+    void probeOpenRooms().then((open) => {
       if (!cancelled) setOpenRooms(open);
     });
     return () => {
@@ -117,7 +113,10 @@ export function History() {
                       <button
                         type="button"
                         className="list__row"
-                        onClick={() => navigate(`/r/${room.code}`)}
+                        onClick={() => {
+                          adoptResume(room.code);
+                          navigate(`/r/${room.code}`);
+                        }}
                       >
                         <strong className="room-code">{room.code}</strong>
                         <span className="dim">

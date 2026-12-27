@@ -138,7 +138,7 @@ evaluation and the client presentation. It performs no I/O and owns no clock.
 | `server.ts` | `createServer(opts)`: HTTP static host (SPA fallback for app routes, route-specific pre-rendered HTML for `/saannot` and `/opettele`, canonical redirects from `/rules` and `/learn`) + `/healthz` + session-proofed `POST /api/rooms` (History live-room probe) + WS `/ws`. Implements the protocol: parse → idempotency → `validateAction` → `applyEvent` (persisted) → one redacted `update` per recipient. Hints only to the acting seat. |
 | `rooms.ts` | Room registry: 5-char crypto codes, seat bookkeeping, immutable match-start roster/rating disposition, bounded history cache, `RoomStatePublic` projection, per-room monotonic `seq`, live `MatchState`, timer handles. |
 | `sessions.ts` | Sessions keyed by uuid token, bound to `(room, seat, nickname)` and an optional revocable app-token grant. Last-connect-wins rebinding. Per-session actionId LRU for idempotent replay. |
-| `timers.ts` | Turn deadlines, disconnect grace, autoplay policy, idle-room reaper. Host-editable turn timeout (separate from `RuleConfig`). |
+| `timers.ts` | Turn deadlines, disconnect grace, autoplay policy, idle-room reaper. A solo-vs-bots match instead PAUSES while its only human is away and is kept 24 h (`soloIdleCloseMs`), evictable once a room cap is hit. Host-editable turn timeout (separate from `RuleConfig`). |
 | `botRunner.ts` | Bot actor selection + turn computation; submits through the same action pipeline as WS messages. |
 | `auth.ts` / `elo.ts` | Google ID-token verification, opaque app tokens, and pure Elo costing for 2/3/4-player games. |
 | `achievements.ts` | Match-end achievement evaluation and idempotent historical backfill using the pure catalogue. |
