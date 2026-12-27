@@ -426,6 +426,15 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
 - Fixed on the way: in 2-3p the bots took it as certain that a declarer still held
   every talon card, even after discarding, which left the expert without a search.
 
+## "Valmis" between deals & clearer deal results
+
+- Multi-human games: `nextDeal` is now a per-player ready vote, shown to everyone via the
+  optional `RoomStatePublic.readySeats` (user-authorized, additive protocol change). The
+  next deal starts when every present human is ready; offline or away players aren't
+  waited for, and the 20 s pause remains the upper limit. Solo keeps "Jatka".
+- The result card's headline says who made or missed the contract, with the contract and
+  the points taken under it; the last row is now "Pelitilanne" (was a second "Yhteensä").
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

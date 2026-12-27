@@ -27,6 +27,9 @@
  * from the fixed `emoteSchema` set (NO free text — a curated preset palette).
  * Reactions are ephemeral table flair, never game state; the server rate-limits
  * them and attributes each to the sender's seat. Additive — no version bump.
+ * Extended 2026-12-27 (user-authorized) for the "Valmis" button: in a multi-human
+ * room `nextDeal` is now a per-player READY vote, and the optional
+ * `RoomStatePublic.readySeats` shows who has voted. Additive — no version bump.
  *
  * Direction rules:
  *  - Client→server messages are UNTRUSTED: they are parsed with zod
@@ -252,8 +255,9 @@ export const lobbyCmdSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stopMatch') }),
   // Advance to the next deal now (any seated player), while the match waits on a
   // scored deal. Solo-vs-bots games do NOT auto-advance — the sole human drives
-  // the pace with this ("Jatka"); multi-human games auto-advance on a timer and
-  // never need it. No-op unless the deal is scored / a redeal is pending.
+  // the pace with this ("Jatka"). In a multi-human game it means "I'm ready"
+  // ("Valmis"): the next deal starts once every present human has sent it, or
+  // when the timer runs out. Only valid while scored / a redeal is pending.
   z.object({ type: z.literal('nextDeal') }),
   // A present human whose seat was handed to a fill-in bot (autoplay timeout)
   // takes control back on demand — the table's "I'm back" button. Unlike acting,
@@ -389,6 +393,11 @@ export interface RoomStatePublic {
    * `ranked` drives whether the match counts for Elo (see planMatchRating).
    */
   matchmaking?: { ranked: boolean } | null;
+  /**
+   * Seats that pressed "Valmis" on the current deal's results (multi-human
+   * games). Omitted when nobody has.
+   */
+  readySeats?: Seat[];
 }
 
 export interface TurnInfo {

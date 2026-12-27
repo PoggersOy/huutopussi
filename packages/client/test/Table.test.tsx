@@ -480,7 +480,7 @@ describe('overlays', () => {
     );
     render(<Table />, { wrapper: MemoryRouter });
 
-    expect(screen.getByText('Contract 60 made — p0')).toBeTruthy();
+    expect(screen.getByText('You made your contract!')).toBeTruthy();
     expect(screen.getByText('Card points')).toBeTruthy();
     expect(screen.getByText('+120')).toBeTruthy();
     expect(screen.getByText('-60')).toBeTruthy();
@@ -488,6 +488,35 @@ describe('overlays', () => {
     // Running match totals now render as the table's final "Total" row.
     expect(screen.getByText('130')).toBeTruthy();
     expect(screen.getByText('-70')).toBeTruthy();
+  });
+
+  it('lets each player say they are ready, then shows who is still missing', () => {
+    const side = {
+      cardPoints: 60,
+      lastTrickBonus: 0,
+      marriagePoints: 0,
+      discardPoints: 0,
+      rawTotal: 60,
+      roundedTotal: 60,
+      tricks: 4,
+      porvoo: false,
+      scoreDelta: 60,
+    };
+    const result = { declarer: 1 as Seat, contract: 60, bid: 60, made: true, sides: [side, side] };
+    applyWelcome(makeView(makeDeal({ phase: { name: 'scored', result } })), null);
+    render(<Table />, { wrapper: MemoryRouter });
+
+    expect(screen.getByText('p1 made the contract')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
+    expect(sendLobby).toHaveBeenCalledWith({ type: 'nextDeal' });
+
+    // Offline players aren't waited for, so they aren't listed either.
+    const seats = room.seats.map((s) => (s.seat === 3 ? { ...s, connected: false } : s));
+    act(() =>
+      serverApply.room({ t: 'room', seq: 2, room: { ...room, seats, readySeats: [0, 2] } }),
+    );
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull();
+    expect(screen.getByText('Still waiting for: p1')).toBeTruthy();
   });
 
   it('holds the score card for a beat after the final trick, then reveals it', () => {
@@ -961,7 +990,7 @@ describe('addressing the viewer', () => {
     applyWelcome(makeView(makeDeal(won([0, 9]))), null);
     const { container } = render(<Table />, { wrapper: MemoryRouter });
     expect(screen.getByText('Your opponents took every trick')).toBeTruthy();
-    expect(screen.getByText('Contract 60 failed — You')).toBeTruthy();
+    expect(screen.getByText('You missed your contract')).toBeTruthy();
     expect(container.querySelector('.confetti')).toBeNull();
     cleanup();
 

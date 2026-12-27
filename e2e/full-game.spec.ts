@@ -106,5 +106,5 @@ test('Anna vs three bots: a full deal reaches a consistent score overlay', async
 
   // Anna always bids, so the deal has a declarer — the contract line names one
   // and states made/failed.
-  await expect(page.locator('.overlay').getByText(/Contract \d+ (made|failed)/)).toBeVisible();
+  await expect(page.locator('.overlay').getByText(/Contract \d+ · \d+ points/)).toBeVisible();
 });

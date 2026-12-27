@@ -898,6 +898,10 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     });
     room.eventSeq = base + events.length;
     room.match = state;
+    if (state.deal?.phase.name !== 'scored' && room.readySeats.size > 0) {
+      room.readySeats.clear();
+      forceRoom = true; // clients drop the "ready" marks with the new deal
+    }
     // Refresh cached ratings before the broadcast so a bundled roomPublic shows
     // the post-match numbers in the lobby.
     if (ratingPlan) applyRatingCache(ratingPlan);
@@ -943,6 +947,26 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       if (sessionAtSeat(room, seat)?.kind === 'human') humans += 1;
     }
     return humans === 1;
+  }
+
+  /**
+   * "Valmis": skip the rest of the pause once every PRESENT human is ready.
+   * Someone who is offline or away (a bot plays their seat) isn't waited for —
+   * but at least one player must have asked, or the timer decides.
+   */
+  function advanceIfAllReady(room: Room): boolean {
+    if (room.readySeats.size === 0 || room.match?.deal?.phase.name !== 'scored') return false;
+    for (const seat of activeSeats(room.config.players)) {
+      const s = sessionAtSeat(room, seat);
+      if (s?.kind !== 'human' || !isConnected(s) || s.botControlled) continue;
+      if (!room.readySeats.has(seat)) return false;
+    }
+    if (room.timers.nextDeal) {
+      clearTimeout(room.timers.nextDeal);
+      room.timers.nextDeal = null;
+    }
+    authorNextDeal(room);
+    return true;
   }
 
   /** Server-authored dealStarted with a crypto-shuffled deck. */
@@ -1291,16 +1315,29 @@ export function createServer(opts: ServerOpts = {}): HpServer {
         return true;
       }
       case 'nextDeal': {
-        // Advance a waiting (scored / redeal-pending) match to the next deal
-        // now. Any seated player may do it: solo-vs-bots games rely on it (no
-        // auto-advance timer), and in a multi-human game it just skips the rest
-        // of the countdown. No-op error outside a waiting state.
+        // Solo-vs-bots: advance a waiting (scored / redeal-pending) match now —
+        // those games have no auto-advance timer. With several humans it is a
+        // READY vote: the deal starts when every present human has voted.
         if (session.seat === null) return fail('error.notSeated');
         if (room.status !== 'playing') return fail('error.noMatch');
         const state = room.match;
         if (!state || state.winnerSide !== null) return fail('error.noMatch');
         const waiting = state.deal === null || state.deal.phase.name === 'scored';
-        if (!waiting) return fail('error.notInPhase');
+        const shared = !isSoloVsBots(room);
+        if (!waiting) {
+          // With others at the table the deal may have started just before this
+          // tap arrived; that is what the player wanted, so it isn't an error.
+          if (shared) return true;
+          return fail('error.notInPhase');
+        }
+        if (shared) {
+          // A redeal's short pause isn't put to a vote.
+          if (state.deal === null) return true;
+          room.readySeats.add(session.seat);
+          broadcastRoom(room, { token: session.token, actionId });
+          advanceIfAllReady(room);
+          return true;
+        }
         if (room.timers.nextDeal) {
           clearTimeout(room.timers.nextDeal);
           room.timers.nextDeal = null;
@@ -1914,6 +1951,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     } else {
       broadcastRoom(room);
     }
+    // The table may have been waiting for this player's "Valmis" only.
+    advanceIfAllReady(room);
     armIdleTimerIfEmpty(room);
   }
 

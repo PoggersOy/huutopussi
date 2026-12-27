@@ -1499,16 +1499,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The deal's outcome is the headline; "Jaon tulokset" is only a label over it. */
+.overlay__panel h2.overlay__eyebrow {
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.outcome {
+  text-align: center;
+}
+
+.overlay__made,
+.overlay__failed {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .overlay__made {
   color: var(--ok);
-  text-align: center;
-  font-weight: 600;
 }
 
 .overlay__failed {
   color: var(--danger);
-  text-align: center;
-  font-weight: 600;
+}
+
+.outcome__points {
+  margin: var(--space-1) 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .overlay__win {

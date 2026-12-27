@@ -36,8 +36,9 @@ export interface TimerConfig {
    */
   graceMs: number;
   /**
-   * Pause between dealScored and the server-authored next dealStarted, in a
-   * MULTI-HUMAN room. A solo-vs-bots room does not auto-advance at all — the
+   * Longest pause between dealScored and the server-authored next dealStarted,
+   * in a MULTI-HUMAN room; it ends early once every present human is ready
+   * ("Valmis"). A solo-vs-bots room does not auto-advance at all — the
    * sole human advances with the `nextDeal` command ("Jatka") — so this delay
    * never applies there (see server.ts isSoloVsBots).
    */

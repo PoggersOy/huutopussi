@@ -90,6 +90,8 @@ export interface Room {
   /** All sessions in the room (seated humans, bots, spectators/guests). */
   sessions: Map<string, Session>;
   timers: RoomTimerSlots;
+  /** Seats ready for the next deal ("Valmis"); emptied when it is dealt. */
+  readySeats: Set<Seat>;
   /** Epoch ms when the last human disconnected; null while one is connected. */
   emptySince: number | null;
   /** Epoch ms deadline of the current turn (TurnInfo.deadline), if any. */
@@ -126,6 +128,7 @@ export function createRoom(init: {
     ratingEligible: false,
     historyCache: null,
     sessions: new Map(),
+    readySeats: new Set(),
     timers: { turn: null, bot: null, nextDeal: null, idle: null },
     emptySince: null,
     turnDeadline: null,
@@ -199,6 +202,7 @@ export function roomPublic(room: Room): RoomStatePublic {
     tableSettings: toWireTableSettings(room.tableSettings),
     status: room.status,
     matchmaking: room.matchmaking,
+    ...(room.readySeats.size > 0 ? { readySeats: [...room.readySeats].sort() } : {}),
   };
 }
 

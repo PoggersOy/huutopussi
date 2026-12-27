@@ -58,7 +58,7 @@ describe('DealHistoryBrowser', () => {
     expect(cellsOf(container, '.score__delta')).toEqual(['+60', '+25', '+35']);
     expect(cellsOf(container, '.score__matchtotal')).toEqual(['60', '25', '35']);
     // Contract made → the "made" subtitle, naming the declarer.
-    expect(container.querySelector('.overlay__made')?.textContent).toContain('60');
+    expect(container.querySelector('.outcome__points')?.textContent).toContain('60');
   });
 
   it('advances to the next deal and accumulates running totals', () => {

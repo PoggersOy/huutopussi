@@ -196,7 +196,7 @@ export async function actOnce(page: Page, state: DriverState): Promise<void> {
     // re-arm here: the default ruleset has forcedOpening:false and an all-pass
     // 'contractlessDeal' outcome, so without a fresh voluntary bid Anna would
     // pass every bid and the redealt deal could be played declarer-less (no
-    // "Contract N made/failed" line). The redeal overlay lingers ~5 s, far
+    // "Contract N · P points" line). The redeal overlay lingers ~5 s, far
     // longer than the 150 ms poll, so this reliably fires before bidding reopens.
     if (await page.locator('.overlay .redeal__count').count()) state.hasBid = false;
     return;

@@ -6,7 +6,7 @@
  * running match totals to show, and the column order + labels, it renders the
  * `.score` table. Callers own the surrounding panel/nav/close.
  */
-import type { DealResult, Seat, Side } from '@hp/engine';
+import { type DealResult, type Seat, type Side, sideOf } from '@hp/engine';
 import type { CSSProperties, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCountUp } from '../countUp';
@@ -42,7 +42,10 @@ function Count({
   return <span className="count-up">{sign === true ? signed(shown) : shown}</span>;
 }
 
-/** "Sopimus N täyttyi/kaatui — name" (or the all-pass note); null if no contract. */
+/**
+ * The deal's outcome: who made or missed the contract, and under it the contract
+ * next to the points taken (or the all-pass note); null if no contract.
+ */
 export function DealContractLine({
   result,
   nameOf,
@@ -50,7 +53,7 @@ export function DealContractLine({
 }: {
   result: DealResult;
   nameOf: (seat: Seat) => string;
-  /** The viewer's seat, when their own failed contract should address them. */
+  /** The viewer's seat, when their own contract should address them. */
   me?: Seat | null;
 }) {
   const { t } = useTranslation();
@@ -58,14 +61,28 @@ export function DealContractLine({
     return <p className="dim tsheet__center">{t('overlay.contractless')}</p>;
   }
   if (result.contract === null || result.made === null) return null;
-  const failedKey = result.declarer === me ? 'overlay.contractFailedYou' : 'overlay.contractFailed';
+  const mine = result.declarer === me;
+  const key = result.made
+    ? mine
+      ? 'overlay.contractMadeYou'
+      : 'overlay.contractMade'
+    : mine
+      ? 'overlay.contractFailedYou'
+      : 'overlay.contractFailed';
+  // Two sides are pairs or 2p, and seats 0-1 map to the same side in both.
+  const side = sideOf(result.declarer, result.sides.length === 3 ? 3 : 4);
   return (
-    <p className={result.made ? 'overlay__made' : 'overlay__failed'}>
-      {t(result.made ? 'overlay.contractMade' : failedKey, {
-        contract: result.contract,
-        name: nameOf(result.declarer),
-      })}
-    </p>
+    <div className="outcome">
+      <p className={result.made ? 'overlay__made' : 'overlay__failed'}>
+        {t(key, { name: nameOf(result.declarer) })}
+      </p>
+      <p className="outcome__points">
+        {t('overlay.contractPoints', {
+          contract: result.contract,
+          points: result.sides[side]?.rawTotal ?? 0,
+        })}
+      </p>
+    </div>
   );
 }
 

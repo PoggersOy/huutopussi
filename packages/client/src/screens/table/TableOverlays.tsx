@@ -128,14 +128,48 @@ function NextDealCountdown() {
 
 /**
  * How the deal-results overlay moves on: a solo-vs-bots game is player-paced
- * (the seated human clicks "Jatka" — no timer); a multi-human game shows a
- * countdown to the server's auto-advance and no button (nothing to see while
- * waiting).
+ * (the seated human clicks "Jatka" — no timer). In a multi-human game each
+ * player presses "Valmis"; the server deals once everyone present has, or when
+ * the countdown runs out. After pressing you see who is still being waited for.
  */
-function NextDealPrompt({ solo, seated }: { solo: boolean; seated: boolean }) {
+function NextDealPrompt({
+  solo,
+  me,
+  nameOf,
+}: {
+  solo: boolean;
+  me: Seat | null;
+  nameOf: (seat: Seat) => string;
+}) {
   const { t } = useTranslation();
-  if (!solo) return <NextDealCountdown />;
-  if (!seated) return <p className="dim tsheet__center">{t('overlay.nextDealSoon')}</p>;
+  const room = useStore((s) => s.server.room);
+  if (!solo) {
+    const ready = room?.readySeats ?? [];
+    const waiting = (room?.seats ?? []).filter(
+      (s) => s.kind === 'human' && s.connected && !s.botControlled && !ready.includes(s.seat),
+    );
+    return (
+      <>
+        {me !== null && !ready.includes(me) ? (
+          <button
+            type="button"
+            className="btn--primary tsheet__big"
+            onClick={() => sendLobby({ type: 'nextDeal' })}
+          >
+            {t('overlay.ready')}
+          </button>
+        ) : (
+          waiting.length > 0 && (
+            <p className="tsheet__center" aria-live="polite">
+              {t('overlay.readyWaiting', { names: waiting.map((s) => nameOf(s.seat)).join(', ') })}
+            </p>
+          )
+        )}
+        <NextDealCountdown />
+      </>
+    );
+  }
+  if (me === null) return <p className="dim tsheet__center">{t('overlay.nextDealSoon')}</p>;
   return (
     <button
       type="button"
@@ -221,7 +255,7 @@ export function DealScoredOverlay({
   mySide: Side;
   players: 2 | 3 | 4;
   nameOf: (seat: Seat) => string;
-  /** Solo-vs-bots game → player-paced "Jatka"; else a next-deal countdown. */
+  /** Solo-vs-bots game → player-paced "Jatka"; else "Valmis" + a countdown. */
   solo: boolean;
   /** Viewer's seat; null = spectator (only a seated player can press "Jatka"). */
   me: Seat | null;
@@ -259,7 +293,7 @@ export function DealScoredOverlay({
             <span className="laapari__by dim">{laapariBy()}</span>
           </div>
         )}
-        <h2>{t('overlay.dealResults')}</h2>
+        <h2 className="overlay__eyebrow">{t('overlay.dealResults')}</h2>
         <DealContractLine result={result} nameOf={nameOf} me={me} />
         <DealBreakdownTable
           result={result}
@@ -268,7 +302,7 @@ export function DealScoredOverlay({
           sideLabel={sideLabel}
           animate
         />
-        <NextDealPrompt solo={solo} seated={me !== null} />
+        <NextDealPrompt solo={solo} me={me} nameOf={nameOf} />
       </div>
     </div>
   );
