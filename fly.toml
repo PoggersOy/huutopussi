@@ -12,6 +12,9 @@ primary_region = "arn"
 [env]
   PORT = "8080"
   DB_PATH = "/data/hp.db"
+  # Other addresses of this app; their pages redirect to the canonical one.
+  CANONICAL_ORIGIN = "https://huutopussi.online"
+  ALIAS_HOSTS = "www.huutopussi.online,huutopussi.fly.dev"
   # Google Sign-In: set to your OAuth 2.0 Web client ID to enable login.
   # This value is public (safe to commit). Leave unset to run guest-only.
   # Authorized JavaScript origin in Google Cloud must be https://huutopussi.online

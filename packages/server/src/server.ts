@@ -140,6 +140,12 @@ export interface ServerOpts {
    */
   googleClientId?: string | null;
   /**
+   * `https://…` of the one public address. Pages requested on an `aliasHosts`
+   * name redirect there, so search engines and links agree on one site.
+   */
+  canonicalOrigin?: string | null;
+  aliasHosts?: string[];
+  /**
    * Rule overrides for matchmade rooms, applied on top of the illisoft default
    * (the per-bucket `players` count is always set separately). Lets an operator
    * tune the matchmaking ruleset (e.g. a shorter winTarget); tests use it to end
@@ -282,6 +288,35 @@ function fixedWindowLimited(
 }
 
 /**
+ * Pages with pre-rendered HTML (client/scripts/prerender-seo.mjs) → directory in
+ * the client build. If one is missing, the plain SPA shell is served instead.
+ */
+const PRERENDERED_PAGES = new Map([
+  ['/', 'home'],
+  ['/saannot', 'saannot'],
+  ['/opettele', 'opettele'],
+  ['/en', 'en'],
+  ['/en/rules', 'en/rules'],
+]);
+
+/**
+ * Served as /sw.js on alias hosts. Browsers that installed the app there run it
+ * from a service-worker cache and would never see the redirect; this worker
+ * replaces the old one and removes itself, so their next page load does. It
+ * leaves open pages alone — someone may be in the middle of a game.
+ */
+const RETIRE_SERVICE_WORKER = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+      .then(() => self.registration.unregister()),
+  );
+});
+`;
+
+/**
  * The client-side routes React Router knows how to render (mirror of
  * client/src/App.tsx). A known route falls back to the SPA shell with a 200;
  * an unknown one still serves the shell — so the client shows its NotFound
@@ -297,6 +332,8 @@ function isKnownAppRoute(pathname: string): boolean {
     pathname === '/privacy' ||
     pathname === '/profile' ||
     pathname === '/opettele' ||
+    pathname === '/en' ||
+    pathname === '/en/rules' ||
     pathname === '/learn' ||
     pathname.startsWith('/r/') ||
     pathname.startsWith('/opettele/') ||
@@ -337,6 +374,11 @@ function cacheControlFor(filePath: string): string {
   return 'public, max-age=86400';
 }
 
+/** Host header without its port, lower-cased. */
+function requestHost(req: http.IncomingMessage): string {
+  return (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
+}
+
 export function createServer(opts: ServerOpts = {}): HpServer {
   const cfg: TimerConfig = { ...DEFAULT_TIMER_CONFIG, ...opts.timers };
   const host = opts.host ?? '127.0.0.1';
@@ -354,6 +396,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
   const googleClientId = opts.googleClientId ?? null;
   const verifyGoogle = createGoogleVerifier(googleClientId);
   const matchmakingConfig = opts.matchmakingConfig;
+  const canonicalOrigin = opts.canonicalOrigin ?? null;
+  const aliasHosts = new Set(opts.aliasHosts ?? []);
 
   const rooms = new Map<string, Room>(); // by code
   const roomsById = new Map<string, Room>();
@@ -2076,9 +2120,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       res.end('not found');
       return;
     }
-    if (pathname === '/' || pathname === '') filePath = join(dir, 'index.html');
-    if (pathname === '/saannot') filePath = join(dir, 'saannot', 'index.html');
-    if (pathname === '/opettele') filePath = join(dir, 'opettele', 'index.html');
+    const page = PRERENDERED_PAGES.get(pathname);
+    if (page !== undefined) filePath = join(dir, page, 'index.html');
     fs.stat(filePath, (err, st) => {
       if (!err && st.isFile()) {
         streamFile(filePath, res);
@@ -2717,6 +2760,22 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       res.end('bad request');
       return;
     }
+    if (canonicalOrigin !== null && aliasHosts.has(requestHost(req))) {
+      if (pathname === '/sw.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' });
+        res.end(RETIRE_SERVICE_WORKER);
+        return;
+      }
+      // Pages only: a page still open on the alias keeps loading its assets.
+      if (extname(pathname) === '') {
+        res.writeHead(301, {
+          location: `${canonicalOrigin}${url.pathname}${url.search}`,
+          'cache-control': 'public, max-age=3600',
+        });
+        res.end();
+        return;
+      }
+    }
     const canonicalRedirect =
       pathname === '/rules' || pathname === '/rules/'
         ? '/saannot'
@@ -2728,7 +2787,11 @@ export function createServer(opts: ServerOpts = {}): HpServer {
               ? '/saannot'
               : pathname === '/opettele/'
                 ? '/opettele'
-                : null;
+                : pathname === '/en/'
+                  ? '/en'
+                  : pathname === '/en/rules/'
+                    ? '/en/rules'
+                    : null;
     if (canonicalRedirect !== null) {
       res.writeHead(308, {
         location: `${canonicalRedirect}${url.search}`,

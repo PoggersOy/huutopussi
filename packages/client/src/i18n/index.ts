@@ -1,6 +1,6 @@
 /**
  * i18next setup: fi + en bundled resources, Finnish fallback, language
- * detected from a persisted toggle (localStorage) and otherwise defaulting
+ * detected from the address (/en…), then a persisted toggle (localStorage) and otherwise defaulting
  * to Finnish. All server/engine codes (error.*, event.*) are i18n keys per
  * CLAUDE.md conventions.
  */
@@ -14,12 +14,24 @@ export const LANGUAGES: readonly Language[] = ['fi', 'en'];
 
 const STORAGE_KEY = 'hp:lang';
 
+/** The English landing pages (/en, /en/rules) — found through search. */
+export function isEnglishPath(pathname: string): boolean {
+  return pathname === '/en' || pathname.startsWith('/en/');
+}
+
 export function detectLanguage(): Language {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
+    if (typeof window !== 'undefined' && isEnglishPath(window.location.pathname)) {
+      // Someone who arrives in English stays in English, unless they already
+      // made a choice of their own — then it only applies to this visit.
+      if (stored === null) localStorage.setItem(STORAGE_KEY, 'en');
+      return 'en';
+    }
     if (stored === 'fi' || stored === 'en') return stored;
   } catch {
-    // localStorage unavailable — fall through to the default.
+    // localStorage unavailable — go by the address alone.
+    if (typeof window !== 'undefined' && isEnglishPath(window.location.pathname)) return 'en';
   }
   // Finnish is the default; users can switch to English via the toggle (persisted).
   return 'fi';

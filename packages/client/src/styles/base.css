@@ -1800,3 +1800,35 @@ input::placeholder {
 .toast--achievement {
   border-color: var(--gold);
 }
+
+/* ── Rules reference (Rules.tsx) ── */
+.rules-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.rules-table th,
+.rules-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+}
+
+.rules-table th {
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.rules-table th:first-child,
+.rules-table td:first-child,
+.rules-table--text th,
+.rules-table--text td {
+  text-align: left;
+}
+
+.rules-faq__q {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-md);
+}

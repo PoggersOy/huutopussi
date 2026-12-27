@@ -4,6 +4,7 @@
  * throwaway staticDir so the test doesn't depend on a built client.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -35,7 +36,22 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'sw.js'), '/* service worker */');
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.log(1)');
-  server = createServer({ port: 0, dbPath: ':memory:', heartbeatMs: null, staticDir: dir });
+  mkdirSync(join(dir, 'home'));
+  writeFileSync(
+    join(dir, 'home', 'index.html'),
+    '<!doctype html><title>Huutopussi</title><h1>Huutopussi</h1>',
+  );
+  mkdirSync(join(dir, 'en', 'rules'), { recursive: true });
+  writeFileSync(join(dir, 'en', 'index.html'), '<!doctype html><h1>English home</h1>');
+  writeFileSync(join(dir, 'en', 'rules', 'index.html'), '<!doctype html><h1>English rules</h1>');
+  server = createServer({
+    port: 0,
+    dbPath: ':memory:',
+    heartbeatMs: null,
+    staticDir: dir,
+    canonicalOrigin: 'https://huutopussi.online',
+    aliasHosts: ['www.huutopussi.online'],
+  });
   port = await server.listen();
 });
 
@@ -99,6 +115,64 @@ test('search landing pages serve their own pre-rendered HTML', async () => {
   const learn = await fetch(`http://127.0.0.1:${port}/opettele`);
   expect(learn.status).toBe(200);
   expect(await learn.text()).toContain('<h1>Opettele Huutopussia</h1>');
+
+  for (const [path, heading] of [
+    ['/', 'Huutopussi'],
+    ['/en', 'English home'],
+    ['/en/rules', 'English rules'],
+  ]) {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`);
+    expect(res.status, path).toBe(200);
+    expect(await res.text(), path).toContain(`<h1>${heading}</h1>`);
+  }
+});
+
+test('room links get the bare shell, not the pre-rendered home page', async () => {
+  const res = await fetch(`http://127.0.0.1:${port}/r/AB2CD`);
+  expect(await res.text()).not.toContain('<h1>');
+});
+
+/** fetch() won't send a custom Host header. */
+function getAs(
+  host: string,
+  path: string,
+): Promise<{ status: number; location?: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path, headers: { host } }, (res) => {
+        let body = '';
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            ...(res.headers.location ? { location: res.headers.location } : {}),
+            body,
+          }),
+        );
+      })
+      .on('error', reject);
+  });
+}
+
+test('pages on an alias host redirect to the one public address', async () => {
+  const www = 'www.huutopussi.online';
+  expect(await getAs(www, '/saannot?x=1')).toMatchObject({
+    status: 301,
+    location: 'https://huutopussi.online/saannot?x=1',
+  });
+  // The redirect target is fixed; a path can't point it at another site.
+  expect((await getAs(www, '//evil.example/')).location ?? '').toMatch(
+    /^https:\/\/huutopussi\.online\/|^$/,
+  );
+  // Health checks and the assets of pages that are still open keep working.
+  expect((await getAs(www, '/healthz')).status).toBe(200);
+  expect((await getAs(www, '/assets/index-abc123.js')).status).toBe(200);
+  // An installed copy is retired, or its cached pages would never redirect.
+  expect((await getAs(www, '/sw.js')).body).toContain('unregister');
+  expect((await getAs('huutopussi.online', '/sw.js')).body).toBe('/* service worker */');
+  expect((await getAs('huutopussi.online', '/')).status).toBe(200);
 });
 
 test('legacy and trailing-slash SEO routes redirect to their canonical URLs', async () => {
@@ -109,6 +183,8 @@ test('legacy and trailing-slash SEO routes redirect to their canonical URLs', as
     ['/learn/tutorial', '/opettele/tutorial'],
     ['/saannot/', '/saannot'],
     ['/opettele/', '/opettele'],
+    ['/en/', '/en'],
+    ['/en/rules/', '/en/rules'],
   ]) {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' });
     expect(res.status, path).toBe(308);

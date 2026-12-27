@@ -22,7 +22,7 @@ describe('applyUpdate (PWA update button)', () => {
     // jsdom's location.reload throws "Not implemented"; swap in a spy.
     Object.defineProperty(window, 'location', {
       configurable: true,
-      value: { reload },
+      value: { pathname: '/', reload },
     });
 
     controllerChangeListeners = [];

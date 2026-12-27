@@ -39,6 +39,8 @@ export default function App() {
       <Suspense fallback={null}>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/en" element={<Home />} />
+          <Route path="/en/rules" element={<Rules />} />
           <Route path="/r/:code" element={<Room />} />
           <Route path="/opettele" element={<LearnMenu />} />
           <Route path="/opettele/:id" element={<LearnPlay />} />

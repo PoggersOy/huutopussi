@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type Card, cardPoints, DEFAULT_RULES } from '@hp/engine';
 import { describe, expect, it } from 'vitest';
 
 // Vitest runs with the package root as cwd; index.html lives there.
@@ -83,6 +84,8 @@ describe('crawler files (robots + sitemap)', () => {
       'https://huutopussi.online/',
       'https://huutopussi.online/saannot',
       'https://huutopussi.online/opettele',
+      'https://huutopussi.online/en',
+      'https://huutopussi.online/en/rules',
     ]);
     // Every <loc> must be an absolute https URL on the production origin, or
     // Search Console rejects the entry.
@@ -106,6 +109,23 @@ describe('pre-rendered SEO pages', () => {
 
       for (const page of [
         {
+          slug: 'home',
+          canonical: 'https://huutopussi.online/',
+          heading: 'Huutopussi',
+        },
+        {
+          slug: 'en',
+          canonical: 'https://huutopussi.online/en',
+          heading: 'Huutopussi',
+          lang: 'en',
+        },
+        {
+          slug: 'en/rules',
+          canonical: 'https://huutopussi.online/en/rules',
+          heading: 'Huutopussi rules',
+          lang: 'en',
+        },
+        {
           slug: 'saannot',
           canonical: 'https://huutopussi.online/saannot',
           heading: 'Huutopussin säännöt',
@@ -123,6 +143,12 @@ describe('pre-rendered SEO pages', () => {
           page.canonical,
         );
         expect(rendered.querySelector('h1')?.textContent).toBe(page.heading);
+        expect(rendered.documentElement.lang).toBe(page.lang ?? 'fi');
+        // Translations must point at each other: this page is in its own list.
+        const alternates = [...rendered.querySelectorAll('link[hreflang]')].map((l) =>
+          l.getAttribute('href'),
+        );
+        if (alternates.length > 0) expect(alternates).toContain(page.canonical);
         expect(rendered.querySelector('#root')?.textContent?.length).toBeGreaterThan(500);
         expect(rendered.querySelectorAll('#root a[href]').length).toBeGreaterThanOrEqual(2);
 
@@ -131,6 +157,21 @@ describe('pre-rendered SEO pages', () => {
         );
         expect(schemas.some((schema) => schema['@type'] === 'WebPage')).toBe(true);
       }
+
+      // The shell itself stays bare: room links and offline use are served from it.
+      expect(readFileSync(join(dist, 'index.html'), 'utf8')).toBe(html);
+
+      // The published card values are the engine's.
+      const rules = new DOMParser().parseFromString(
+        readFileSync(join(dist, 'saannot', 'index.html'), 'utf8'),
+        'text/html',
+      );
+      const values = [...rules.querySelectorAll('.rules-table tbody tr')]
+        .slice(0, 6)
+        .map((tr) => Number(tr.lastElementChild?.textContent));
+      expect(values).toEqual(
+        (['HA', 'H10', 'HK', 'HQ', 'HJ', 'H9'] as Card[]).map((c) => cardPoints(c, DEFAULT_RULES)),
+      );
     } finally {
       rmSync(dist, { recursive: true, force: true });
     }

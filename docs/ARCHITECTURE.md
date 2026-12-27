@@ -135,7 +135,7 @@ evaluation and the client presentation. It performs no I/O and owns no clock.
 
 | File | Responsibility |
 | --- | --- |
-| `server.ts` | `createServer(opts)`: HTTP static host (SPA fallback for app routes, route-specific pre-rendered HTML for `/saannot` and `/opettele`, canonical redirects from `/rules` and `/learn`) + `/healthz` + session-proofed `POST /api/rooms` (History live-room probe) + WS `/ws`. Implements the protocol: parse → idempotency → `validateAction` → `applyEvent` (persisted) → one redacted `update` per recipient. Hints only to the acting seat. |
+| `server.ts` | `createServer(opts)`: HTTP static host (SPA fallback for app routes, route-specific pre-rendered HTML for `/`, `/saannot`, `/opettele`, `/en` and `/en/rules`, canonical redirects from `/rules` and `/learn`) + `/healthz` + session-proofed `POST /api/rooms` (History live-room probe) + WS `/ws`. Implements the protocol: parse → idempotency → `validateAction` → `applyEvent` (persisted) → one redacted `update` per recipient. Hints only to the acting seat. |
 | `rooms.ts` | Room registry: 5-char crypto codes, seat bookkeeping, immutable match-start roster/rating disposition, bounded history cache, `RoomStatePublic` projection, per-room monotonic `seq`, live `MatchState`, timer handles. |
 | `sessions.ts` | Sessions keyed by uuid token, bound to `(room, seat, nickname)` and an optional revocable app-token grant. Last-connect-wins rebinding. Per-session actionId LRU for idempotent replay. |
 | `timers.ts` | Turn deadlines, disconnect grace, autoplay policy, idle-room reaper. A solo-vs-bots match instead PAUSES while its only human is away and is kept 24 h (`soloIdleCloseMs`), evictable once a room cap is hit. Host-editable turn timeout (separate from `RuleConfig`). |
@@ -194,10 +194,11 @@ Fly volume → keep **exactly one machine** (`fly.toml`: `min_machines_running=1
 persisted per action, replayed on boot; clients resync on reconnect). Health:
 `GET /healthz`. Full runbook (domain, certs, secrets) is in [`../README.md`](../README.md).
 
-The client `postbuild` step derives `dist/saannot/index.html` and
-`dist/opettele/index.html` from the built SPA shell. Those files contain the
+The client `postbuild` step derives `dist/{home,saannot,opettele,en,en/rules}/index.html`
+from the built SPA shell (`home/` is served at `/`; the shell itself stays bare). Those files contain the
 route-specific title, description, canonical, social metadata, JSON-LD and
-Finnish guide content before JavaScript runs; React then replaces the static
-body with the interactive screen. Keep `client/src/seo-pages.json`, the public
+guide content before JavaScript runs; React then replaces the static
+body with the interactive screen. Requests on `ALIAS_HOSTS` (www, fly.dev) redirect
+to `CANONICAL_ORIGIN` (both in `fly.toml`). Keep `client/src/seo-pages.json`, the public
 sitemap and the server's exact-route mapping in sync when adding another public
 search landing page.

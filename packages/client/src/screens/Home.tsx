@@ -11,13 +11,13 @@
 import type { BotDifficulty, ConfigPatch } from '@hp/protocol';
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { fetchMatchmaking, type MatchmakingBucket, type OpenRoom } from '../api';
 import { AuthPanel } from '../components/AuthPanel';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { FeedbackPrefs } from '../components/FeedbackPrefs';
 import { resolveDefaultConfig } from '../defaultRuleConfig';
-import { LANGUAGES, setLanguage } from '../i18n';
+import { isEnglishPath, LANGUAGES, setLanguage } from '../i18n';
 import { installAvailable, promptInstall, subscribeInstall } from '../install';
 import { probeOpenRooms } from '../openRooms';
 import { adoptResume } from '../resume';
@@ -98,6 +98,7 @@ type Pending = 'find' | 'quick' | 'create';
 export function Home() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const user = useStore((s) => s.auth.user);
   const signedIn = user !== null;
   // The account's saved rulesets + the starred one (persisted server-side),
@@ -458,7 +459,12 @@ export function Home() {
           {t('home.historyLink')}
         </button>
 
-        <Link className="btn btn--ghost" to="/saannot">
+        <section className="panel stack">
+          <h2 className="mode-card__title">{t('home.about.title')}</h2>
+          <p className="dim">{t('home.about.body')}</p>
+        </section>
+
+        <Link className="btn btn--ghost" to={i18n.language === 'en' ? '/en/rules' : '/saannot'}>
           {t('home.rulesLink')}
         </Link>
 
@@ -489,7 +495,11 @@ export function Home() {
               type="button"
               key={lang}
               className={i18n.language === lang ? 'btn--primary' : 'btn--ghost'}
-              onClick={() => setLanguage(lang)}
+              onClick={() => {
+                setLanguage(lang);
+                // /en is the English address; Finnish lives at the root.
+                if (lang === 'fi' && isEnglishPath(pathname)) navigate('/', { replace: true });
+              }}
             >
               {lang.toUpperCase()}
             </button>

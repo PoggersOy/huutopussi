@@ -59,6 +59,10 @@
     "prefs": {
       "sound": "Sound",
       "haptics": "Vibration"
+    },
+    "about": {
+      "title": "What is Huutopussi?",
+      "body": "Huutopussi is a Finnish trick-taking card game: you bid how many points you promise to make, then collect them with tricks and marriages. Here you can play it for free in your browser, on a phone or a computer, with two or three players or four in pairs. There is nothing to install and signing in is optional."
     }
   },
   "auth": {
@@ -338,7 +342,46 @@
     "suitValues": "Suit values (marriage / trump)",
     "settingsTitle": "Default rules",
     "settingsIntro": "Pick a table size to see the exact default rules that will be played.",
-    "hostNote": "A room's host can pick a ruleset they saved to their profile in the lobby."
+    "hostNote": "A room's host can pick a ruleset they saved to their profile in the lobby.",
+    "points": {
+      "title": "Card values",
+      "card": "Card",
+      "value": "Points",
+      "A": "Ace",
+      "ten": "Ten",
+      "K": "King",
+      "Q": "Queen",
+      "J": "Jack",
+      "low": "9, 8, 7 and 6",
+      "lastTrick": "Last trick",
+      "note": "The cards are worth 120 points in all. With 20 more for the last trick, every deal has 140 points to win, plus marriages."
+    },
+    "example": {
+      "title": "A scoring example",
+      "bid": "Anna and Matti play as a pair, and their contract is 100. They take 58 card points in tricks, 20 for the last trick and 80 for the diamond marriage: 158 points in all.",
+      "made": "They made the contract, so they score exactly 100 and no more. Their opponents took 62 card points, which is rounded to the nearest five: they score 60.",
+      "missed": "Had the contract been 160, they would have missed it by two points and lost 160."
+    },
+    "modes": {
+      "title": "Two, three and four players",
+      "players": "Players",
+      "hand": "Cards in hand",
+      "extra": "Exchange",
+      "two": "A talon of 3 cards. One hand is left out of play.",
+      "three": "A talon of 3 cards. Everyone plays alone.",
+      "four": "Played in pairs. Your partner gives you 4 cards and gets 4 back."
+    },
+    "faq": {
+      "title": "Common questions",
+      "minBidQ": "What is the lowest bid?",
+      "minBidA": "The lowest bid is 60, and bids go up in steps of five. The highest is 420.",
+      "allPassQ": "What if nobody bids?",
+      "allPassA": "The deal is played without a declarer. Everyone scores the points they take, and nobody has a contract to miss.",
+      "noTricksQ": "What if you win no tricks?",
+      "noTricksA": "An opponent who wins no tricks loses the amount of the bid. A declarer who wins none loses twice their contract.",
+      "tenQ": "Does the ten beat the king?",
+      "tenA": "Yes. The ten is the second-highest card, right after the ace."
+    }
   },
   "tableSettings": {
     "title": "Turn timer",

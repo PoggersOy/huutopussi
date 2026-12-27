@@ -32,7 +32,7 @@ test('service worker registers; offline navigation serves the cached shell', asy
   context,
 }) => {
   await gotoEnglish(page);
-  await expect(page.getByRole('heading', { name: 'Huutopussi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Huutopussi', level: 1 })).toBeVisible();
 
   const swSupported = await page.evaluate(() => 'serviceWorker' in navigator);
   test.skip(!swSupported, 'serviceWorker API unavailable in this context');
@@ -55,7 +55,7 @@ test('service worker registers; offline navigation serves the cached shell', asy
   // A fresh SW does not control the page that registered it — reload so the
   // shell navigation goes through the worker.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Huutopussi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Huutopussi', level: 1 })).toBeVisible();
   const controlled = await page.evaluate(() => navigator.serviceWorker.controller !== null);
   test.skip(!controlled, 'service worker never took control (dev/SW caveat)');
 
@@ -63,7 +63,7 @@ test('service worker registers; offline navigation serves the cached shell', asy
   await context.setOffline(true);
   try {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: 'Huutopussi' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Huutopussi', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create a room', exact: true })).toBeVisible();
   } finally {
     await context.setOffline(false);

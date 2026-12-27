@@ -59,6 +59,10 @@
     "prefs": {
       "sound": "Äänet",
       "haptics": "Värinä"
+    },
+    "about": {
+      "title": "Mikä Huutopussi on?",
+      "body": "Huutopussi on suomalainen tikkipeli, jossa huudetaan, kuinka monta pistettä luvataan tehdä, ja kerätään ne tikeillä ja avioliitoilla. Täällä pelaat sitä ilmaiseksi suoraan selaimessa, kännykällä tai tietokoneella: kahdestaan, kolmestaan tai nelinpelinä pareittain. Peliä ei tarvitse asentaa, eikä kirjautuminen ole pakollista."
     }
   },
   "auth": {
@@ -338,7 +342,46 @@
     "suitValues": "Maiden arvot (avioliitto / valtti)",
     "settingsTitle": "Oletussäännöt",
     "settingsIntro": "Valitse pöydän koko nähdäksesi tarkat oletussäännöt, joilla pelataan.",
-    "hostNote": "Huoneen isäntä voi valita aulassa oman profiiliin tallennetun sääntömuodon."
+    "hostNote": "Huoneen isäntä voi valita aulassa oman profiiliin tallennetun sääntömuodon.",
+    "points": {
+      "title": "Korttien pistearvot",
+      "card": "Kortti",
+      "value": "Pisteet",
+      "A": "Ässä",
+      "ten": "Kymppi",
+      "K": "Kuningas",
+      "Q": "Rouva",
+      "J": "Jätkä",
+      "low": "9, 8, 7 ja 6",
+      "lastTrick": "Viimeinen tikki",
+      "note": "Korteissa on jaettavana 120 pistettä. Kun viimeisestä tikistä saa 20 lisää, jokaisessa jaossa on 140 pistettä ja päälle avioliitot."
+    },
+    "example": {
+      "title": "Esimerkki pistelaskusta",
+      "bid": "Anna ja Matti pelaavat parina, ja heidän tarjouksensa on 100. He saavat tikeistä 58 korttipistettä, viimeisestä tikistä 20 ja ruudun avioliitosta 80, yhteensä 158 pistettä.",
+      "made": "Tarjous täyttyi, joten he saavat tasan 100 pistettä eivätkä enempää. Vastustajat keräsivät 62 korttipistettä, joka pyöristetään lähimpään viiteen: he saavat 60.",
+      "missed": "Jos tarjous olisi ollut 160, se olisi jäänyt kahden pisteen päähän ja pari olisi menettänyt 160 pistettä."
+    },
+    "modes": {
+      "title": "2, 3 ja 4 pelaajan erot",
+      "players": "Pelaajia",
+      "hand": "Kortteja kädessä",
+      "extra": "Vaihto",
+      "two": "Koinipakka, 3 korttia. Yksi käsi jää pelin ulkopuolelle.",
+      "three": "Koinipakka, 3 korttia. Jokainen pelaa yksin.",
+      "four": "Pelataan pareittain. Pari antaa 4 korttia ja saa 4 takaisin."
+    },
+    "faq": {
+      "title": "Usein kysyttyä",
+      "minBidQ": "Mikä on pienin huuto?",
+      "minBidA": "Pienin huuto on 60, ja huutoja korotetaan viiden pisteen välein. Suurin huuto on 420.",
+      "allPassQ": "Mitä tapahtuu, jos kukaan ei huuda?",
+      "allPassA": "Jako pelataan ilman pelinviejää. Kaikki saavat keräämänsä pisteet, eikä kukaan voi jäädä tarjouksestaan.",
+      "noTricksQ": "Mitä jos ei saa yhtään tikkiä?",
+      "noTricksA": "Vastustaja, joka jää ilman tikkejä, menettää huudon verran pisteitä. Ilman tikkejä jäänyt pelinviejä menettää tarjouksensa kaksinkertaisena.",
+      "tenQ": "Voittaako kymppi kuninkaan?",
+      "tenA": "Kyllä. Kymppi on toiseksi vahvin kortti heti ässän jälkeen."
+    }
   },
   "tableSettings": {
     "title": "Vuoron ajastin",

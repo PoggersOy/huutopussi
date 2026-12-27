@@ -46,6 +46,101 @@ const STEPS: ReadonlyArray<{ icon: string; title: string; body: string; visual?:
   { icon: '🧮', title: 'rulesPage.how.scoring.title', body: 'rulesPage.how.scoring.body' },
 ];
 
+const CARD_POINTS: ReadonlyArray<[string, number]> = [
+  ['rulesPage.points.A', 11],
+  ['rulesPage.points.ten', 10],
+  ['rulesPage.points.K', 4],
+  ['rulesPage.points.Q', 3],
+  ['rulesPage.points.J', 2],
+  ['rulesPage.points.low', 0],
+  ['rulesPage.points.lastTrick', 20],
+];
+
+/** Players, hand size, how cards change hands. */
+const MODES: ReadonlyArray<[number, number, string]> = [
+  [2, 11, 'rulesPage.modes.two'],
+  [3, 11, 'rulesPage.modes.three'],
+  [4, 9, 'rulesPage.modes.four'],
+];
+
+const FAQ: ReadonlyArray<[string, string]> = [
+  ['rulesPage.faq.minBidQ', 'rulesPage.faq.minBidA'],
+  ['rulesPage.faq.tenQ', 'rulesPage.faq.tenA'],
+  ['rulesPage.faq.allPassQ', 'rulesPage.faq.allPassA'],
+  ['rulesPage.faq.noTricksQ', 'rulesPage.faq.noTricksA'],
+];
+
+/**
+ * Reference tables, a worked example and common questions. The same content is
+ * pre-rendered for search engines by scripts/prerender-seo.mjs.
+ */
+function RulesReference() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <section className="panel stack">
+        <h2 className="mode-card__title">{t('rulesPage.points.title')}</h2>
+        <table className="rules-table">
+          <thead>
+            <tr>
+              <th>{t('rulesPage.points.card')}</th>
+              <th>{t('rulesPage.points.value')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CARD_POINTS.map(([key, points]) => (
+              <tr key={key}>
+                <td>{t(key)}</td>
+                <td>{points}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="dim">{t('rulesPage.points.note')}</p>
+      </section>
+
+      <section className="panel stack">
+        <h2 className="mode-card__title">{t('rulesPage.example.title')}</h2>
+        <p className="dim">{t('rulesPage.example.bid')}</p>
+        <p className="dim">{t('rulesPage.example.made')}</p>
+        <p className="dim">{t('rulesPage.example.missed')}</p>
+      </section>
+
+      <section className="panel stack">
+        <h2 className="mode-card__title">{t('rulesPage.modes.title')}</h2>
+        <table className="rules-table rules-table--text">
+          <thead>
+            <tr>
+              <th>{t('rulesPage.modes.players')}</th>
+              <th>{t('rulesPage.modes.hand')}</th>
+              <th>{t('rulesPage.modes.extra')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {MODES.map(([n, hand, key]) => (
+              <tr key={key}>
+                <td>{n}</td>
+                <td>{hand}</td>
+                <td>{t(key)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel stack">
+        <h2 className="mode-card__title">{t('rulesPage.faq.title')}</h2>
+        {FAQ.map(([q, a]) => (
+          <div key={q}>
+            <h3 className="rules-faq__q">{t(q)}</h3>
+            <p className="dim">{t(a)}</p>
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+
 export function Rules() {
   const { t } = useTranslation();
   const [players, setPlayers] = useState<2 | 3 | 4>(4);
@@ -105,6 +200,8 @@ export function Rules() {
             )}
           </section>
         ))}
+
+        <RulesReference />
 
         {/* 2 — Ruleset explorer: exact default settings for the chosen size. */}
         <h2 className="home-heading">{t('rulesPage.settingsTitle')}</h2>

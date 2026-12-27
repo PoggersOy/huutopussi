@@ -32,6 +32,8 @@ function main(): void {
     staticDir: existsSync(clientDist) ? clientDist : null,
     // Optional: enables Google Sign-In. Unset → guest-only (login disabled).
     googleClientId: process.env.GOOGLE_CLIENT_ID ?? null,
+    canonicalOrigin: process.env.CANONICAL_ORIGIN ?? null,
+    aliasHosts: (process.env.ALIAS_HOSTS ?? '').split(',').filter(Boolean),
   });
   server
     .listen()

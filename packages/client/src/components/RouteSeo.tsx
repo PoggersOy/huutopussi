@@ -1,11 +1,13 @@
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
+import i18next, { isEnglishPath } from '../i18n';
 import seoPages from '../seo-pages.json';
 
 type SeoPath = keyof typeof seoPages;
 type SeoPage = (typeof seoPages)[SeoPath];
 
-const INDEXABLE_PATHS = new Set<SeoPath>(['/', '/saannot', '/opettele']);
+const INDEXABLE_PATHS = new Set<SeoPath>(['/', '/saannot', '/opettele', '/en', '/en/rules']);
 
 function pageFor(pathname: string): { indexable: boolean; page: SeoPage } {
   if (INDEXABLE_PATHS.has(pathname as SeoPath)) {
@@ -41,9 +43,30 @@ function setCanonical(href: string): void {
   canonical.href = href;
 }
 
+function setAlternates(alternates: Record<string, string>): void {
+  for (const old of document.querySelectorAll('link[rel="alternate"][hreflang]')) old.remove();
+  for (const [lang, href] of Object.entries(alternates)) {
+    const link = document.createElement('link');
+    link.rel = 'alternate';
+    link.hreflang = lang;
+    link.href = href;
+    document.head.append(link);
+  }
+}
+
 /** Keep client-side navigation metadata aligned with the pre-rendered route HTML. */
 export function RouteSeo() {
   const { pathname } = useLocation();
+  const { i18n } = useTranslation();
+
+  useEffect(() => {
+    document.documentElement.lang = i18n.language;
+  }, [i18n.language]);
+
+  // An English address shows English, also when reached with Back/Forward.
+  useEffect(() => {
+    if (isEnglishPath(pathname) && i18next.language !== 'en') void i18next.changeLanguage('en');
+  }, [pathname]);
 
   useEffect(() => {
     const { indexable, page } = pageFor(pathname);
@@ -62,11 +85,7 @@ export function RouteSeo() {
     setMeta('name', 'twitter:title', page.ogTitle);
     setMeta('name', 'twitter:description', page.ogDescription);
     setCanonical(page.canonical);
-    for (const alternate of document.querySelectorAll<HTMLLinkElement>(
-      'link[rel="alternate"][hreflang]',
-    )) {
-      alternate.setAttribute('href', page.canonical);
-    }
+    setAlternates(page.alternates);
   }, [pathname]);
 
   return null;

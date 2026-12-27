@@ -435,6 +435,18 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
 - The result card's headline says who made or missed the contract, with the contract and
   the points taken under it; the last row is now "Pelitilanne" (was a second "Yhteensä").
 
+## Search visibility
+
+- Search Console (Sep 26 – Dec 25, 2026): 364 clicks, almost all to `/`; "huutopussi
+  säännöt" had 32 impressions and no clicks because `/saannot` was never crawled.
+- `scripts/prerender-seo.mjs` now also writes the home page (`home/`, so the bare
+  `index.html` shell for `/r/…` and offline use is untouched) and English `/en` and
+  `/en/rules`, with reciprocal hreflang. English addresses show the app in English.
+- Rules page: card values, a scoring example, 2/3/4-player differences and an FAQ,
+  shown in the app and pre-rendered from the same i18n strings.
+- Server: pages on `ALIAS_HOSTS` (www, fly.dev) redirect to `CANONICAL_ORIGIN`; their
+  `/sw.js` retires installed service workers, which would otherwise hide the redirect.
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

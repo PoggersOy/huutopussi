@@ -4,20 +4,60 @@
     "description": "Ilmainen Huutopussi verkossa – pelaa suomalaista tikkipeliä suoraan selaimessa. Aloita heti yksin botteja vastaan tai luo huone ja pelaa kavereiden kanssa.",
     "canonical": "https://huutopussi.online/",
     "ogTitle": "Huutopussi – ilmainen suomalainen tikkipeli verkossa",
-    "ogDescription": "Pelaa Huutopussia heti selaimessa, yksin botteja vastaan tai kavereiden kanssa. Ei asennusta."
+    "ogDescription": "Pelaa Huutopussia heti selaimessa, yksin botteja vastaan tai kavereiden kanssa. Ei asennusta.",
+    "lang": "fi",
+    "alternates": {
+      "fi": "https://huutopussi.online/",
+      "en": "https://huutopussi.online/en",
+      "x-default": "https://huutopussi.online/"
+    }
   },
   "/saannot": {
     "title": "Huutopussin säännöt – kortit, huutaminen, tikit ja pisteet",
-    "description": "Opi Huutopussin säännöt: korttien arvojärjestys, huutokauppa, vaihto, avioliitot, valtit, tikkien pelaaminen ja pisteiden laskeminen.",
+    "description": "Huutopussin säännöt selkeästi: korttien arvot ja pisteet, huutokauppa, avioliitot ja valtti, esimerkki pistelaskusta sekä 2, 3 ja 4 pelaajan erot.",
     "canonical": "https://huutopussi.online/saannot",
     "ogTitle": "Huutopussin säännöt – selkeä peliopas",
-    "ogDescription": "Katso Huutopussin kortit, huutokauppa, valtit, avioliitot, tikit ja pisteytys yhdestä selkeästä oppaasta."
+    "ogDescription": "Katso Huutopussin kortit, huutokauppa, valtit, avioliitot, tikit ja pisteytys yhdestä selkeästä oppaasta.",
+    "lang": "fi",
+    "alternates": {
+      "fi": "https://huutopussi.online/saannot",
+      "en": "https://huutopussi.online/en/rules",
+      "x-default": "https://huutopussi.online/saannot"
+    }
   },
   "/opettele": {
     "title": "Opettele Huutopussi – ohjattu peli ja harjoitukset",
     "description": "Opettele pelaamaan Huutopussia käytännössä. Pelaa ohjattu jako ja harjoittele huutokauppaa, avioliittoja, pakko tunnustaa -sääntöä ja pisteytystä.",
     "canonical": "https://huutopussi.online/opettele",
     "ogTitle": "Opettele pelaamaan Huutopussia askel askeleelta",
-    "ogDescription": "Ohjattu jako ja harjoituspulmat opettavat Huutopussin huudot, tikit, avioliitot ja pisteet käytännössä."
+    "ogDescription": "Ohjattu jako ja harjoituspulmat opettavat Huutopussin huudot, tikit, avioliitot ja pisteet käytännössä.",
+    "lang": "fi",
+    "alternates": {}
+  },
+  "/en": {
+    "title": "Huutopussi – play the Finnish trick-taking card game online",
+    "description": "Play Huutopussi online for free: the classic Finnish trick-taking card game in your browser. Start right away against bots or invite friends to a private table.",
+    "canonical": "https://huutopussi.online/en",
+    "ogTitle": "Huutopussi – free Finnish card game online",
+    "ogDescription": "Play Huutopussi in your browser, against bots or with friends. Nothing to install.",
+    "lang": "en",
+    "alternates": {
+      "fi": "https://huutopussi.online/",
+      "en": "https://huutopussi.online/en",
+      "x-default": "https://huutopussi.online/"
+    }
+  },
+  "/en/rules": {
+    "title": "Huutopussi rules – cards, bidding, marriages and scoring",
+    "description": "How to play Huutopussi: card ranking and values, the auction, marriages and trumps, a scoring example, and how games for 2, 3 and 4 players differ.",
+    "canonical": "https://huutopussi.online/en/rules",
+    "ogTitle": "Huutopussi rules explained",
+    "ogDescription": "Card values, bidding, marriages, tricks and scoring in Huutopussi, with a worked example.",
+    "lang": "en",
+    "alternates": {
+      "fi": "https://huutopussi.online/saannot",
+      "en": "https://huutopussi.online/en/rules",
+      "x-default": "https://huutopussi.online/saannot"
+    }
   }
 }
