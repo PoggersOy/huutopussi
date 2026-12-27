@@ -404,6 +404,16 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
 - CI: the Playwright job runs again on every push/PR (it had been skipped since
   2026-07-31 while GitHub-hosted runners were unavailable) and so gates Deploy.
 
+## Table layout & wording polish
+
+- Phone on its side: the action sheet gets its own column (`table.css`, last
+  section), so bidding buttons are visible without scrolling.
+- Bubbles, the reaction button, the trump chip and the trick label no longer run
+  off screen or cover a seat. `e2e/layout.spec.ts` guards this on three phone sizes.
+- An unnamed player is "You"/"Sinä"; a clean sweep only celebrates its own side;
+  the "app installed" toast is gone and other toasts stay off the hand.
+- Home leads with the bot match (89 % of games).
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

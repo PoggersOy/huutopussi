@@ -919,3 +919,56 @@ describe('table comforts', () => {
     }
   });
 });
+
+describe('addressing the viewer', () => {
+  const won = (tricks: [number, number]): Partial<DealView> => ({
+    phase: {
+      name: 'scored',
+      result: {
+        declarer: 0,
+        contract: 60,
+        bid: 60,
+        made: tricks[0] > 0,
+        sides: tricks.map((n) => ({
+          cardPoints: n > 0 ? 120 : 0,
+          lastTrickBonus: n > 0 ? 20 : 0,
+          marriagePoints: 0,
+          discardPoints: 0,
+          rawTotal: n > 0 ? 140 : 0,
+          roundedTotal: n > 0 ? 140 : 0,
+          tricks: n,
+          porvoo: n === 0,
+          scoreDelta: n > 0 ? 60 : -60,
+        })),
+      },
+    } as DealView['phase'],
+  });
+
+  it('calls an unnamed player "You", not "Seat 1"', () => {
+    applyWelcome(makeView(makeDeal()), null);
+    const [mine, ...others] = room.seats;
+    serverApply.room({
+      t: 'room',
+      seq: 2,
+      room: { ...room, seats: [{ ...(mine as SeatInfo), nickname: null }, ...others] },
+    });
+    render(<Table />, { wrapper: MemoryRouter });
+    expect(screen.getByText('You & p2: 0')).toBeTruthy();
+    expect(screen.queryByText(/Seat 1/)).toBeNull();
+  });
+
+  it('celebrates a clean sweep only for the side that made it', () => {
+    applyWelcome(makeView(makeDeal(won([0, 9]))), null);
+    const { container } = render(<Table />, { wrapper: MemoryRouter });
+    expect(screen.getByText('Your opponents took every trick')).toBeTruthy();
+    expect(screen.getByText('Contract 60 failed — You')).toBeTruthy();
+    expect(container.querySelector('.confetti')).toBeNull();
+    cleanup();
+
+    serverApply.reset();
+    applyWelcome(makeView(makeDeal(won([9, 0]))), null);
+    const mine = render(<Table />, { wrapper: MemoryRouter });
+    expect(screen.getByText('You two took every trick')).toBeTruthy();
+    expect(mine.container.querySelector('.confetti')).not.toBeNull();
+  });
+});

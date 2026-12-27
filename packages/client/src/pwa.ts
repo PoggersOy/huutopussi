@@ -78,9 +78,6 @@ export function initPwa(): void {
       }
       applyWhenSafe();
     },
-    onOfflineReady() {
-      useStore.getState().pushToast({ kind: 'info', code: 'pwa.offlineReady' });
-    },
   });
 }
 

@@ -415,7 +415,7 @@ export function Table() {
   /** The sound/haptics panel is open. */
   const [showPrefs, setShowPrefs] = useState(false);
   const dismissPrefs = useDismiss(() => setShowPrefs(false), showPrefs);
-  const feltRef = useFeltBottomInset();
+  const feltRef = useFeltEdges();
 
   /** Tear down the connection and go home (used by leave / match-over exit). */
   const leaveToHome = (): void => {
@@ -688,6 +688,7 @@ export function Table() {
           until={redeal.until}
           reason={redeal.reason}
           nameOf={nameOf}
+          me={seat}
         />
       )}
       {showScoredOverlay && scoredResult !== null && learn === null && (
@@ -698,7 +699,7 @@ export function Table() {
           players={players}
           nameOf={nameOf}
           solo={soloVsBots}
-          seated={seat !== null}
+          me={seat}
         />
       )}
       {showMatchOverlay && !holding && view.winnerSide !== null && (
@@ -1036,16 +1037,19 @@ function TrickArea({
   nameOf: (seat: Seat) => string;
 }) {
   const { t } = useTranslation();
+  // Spectators watch from a seat but aren't "you".
+  const mySeat = useStore((s) => s.server.seat);
   const livePlays = deal.phase.name === 'follow' ? deal.phase.plays : [];
   const plays = completedTrick !== null ? completedTrick.plays : livePlays;
   const winner = completedTrick?.winner ?? null;
 
   let label: string | null = null;
   if (winner !== null) {
-    label = t('table.trickWonBy', { name: nameOf(winner) });
+    label =
+      winner === mySeat ? t('table.youTookTrick') : t('table.trickWonBy', { name: nameOf(winner) });
   } else if (deal.phase.name === 'lead') {
     label =
-      deal.phase.leader === me
+      deal.phase.leader === mySeat
         ? t('table.youLead')
         : t('table.leadsNow', { name: nameOf(deal.phase.leader) });
   }
@@ -1157,18 +1161,20 @@ function LastTrickPeek({
 }
 
 /**
- * Publishes how far the felt's bottom edge sits above the viewport's bottom as
- * `--felt-inset-bottom` on the document root, so screen-fixed controls (the
+ * Publishes the felt's top edge as `--felt-top`, and how far its bottom edge sits
+ * above the viewport's bottom as `--felt-inset-bottom`, on the document root, so screen-fixed controls (the
  * reaction picker) can float just above the sheet/hand stack instead of over
  * the fan — where they used to cover the rightmost card and steal its taps.
  */
-function useFeltBottomInset(): (el: HTMLElement | null) => void {
+function useFeltEdges(): (el: HTMLElement | null) => void {
   const [felt, setFelt] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (felt === null) return;
     const root = document.documentElement;
     const update = (): void => {
-      const inset = Math.max(0, window.innerHeight - felt.getBoundingClientRect().bottom);
+      const box = felt.getBoundingClientRect();
+      const inset = Math.max(0, window.innerHeight - box.bottom);
+      root.style.setProperty('--felt-top', `${Math.round(box.top)}px`);
       root.style.setProperty('--felt-inset-bottom', `${Math.round(inset)}px`);
     };
     update();
@@ -1178,6 +1184,7 @@ function useFeltBottomInset(): (el: HTMLElement | null) => void {
     return () => {
       window.removeEventListener('resize', update);
       ro?.disconnect();
+      root.style.removeProperty('--felt-top');
       root.style.removeProperty('--felt-inset-bottom');
     };
   }, [felt]);

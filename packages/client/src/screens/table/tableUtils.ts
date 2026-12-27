@@ -21,10 +21,12 @@ export function feltSlot(me: Seat, other: Seat, players: 2 | 3 | 4): 0 | 1 | 2 |
 
 /**
  * Seat display name: a localized bot name for bot seats, the human's nickname
- * when seated, and a localized seat label otherwise.
+ * when seated, "You" for the viewer's own unnamed seat, and a localized seat
+ * label for anyone else without a name.
  */
 export function useNameOf(): (seat: Seat) => string {
   const room = useStore((s) => s.server.room);
+  const mySeat = useStore((s) => s.server.seat);
   const { t } = useTranslation();
   const botNames = useBotNames();
   return (seat) => {
@@ -32,7 +34,8 @@ export function useNameOf(): (seat: Seat) => string {
     if (info?.kind === 'bot') {
       return botNameOf(room?.seats ?? [], seat, botNames) ?? t('lobby.bot');
     }
-    return info?.nickname ?? t('table.seat', { seat: seat + 1 });
+    if (info?.nickname) return info.nickname;
+    return seat === mySeat ? t('table.me') : t('table.seat', { seat: seat + 1 });
   };
 }
 

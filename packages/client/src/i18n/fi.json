@@ -384,8 +384,7 @@
   },
   "pwa": {
     "updateAvailable": "Uusi versio saatavilla",
-    "reload": "Päivitä",
-    "offlineReady": "Sovellus toimii nyt asennettuna"
+    "reload": "Päivitä"
   },
   "phase": {
     "bidding": "Huutokauppa",
@@ -410,6 +409,7 @@
     "S": "Pata"
   },
   "table": {
+    "me": "Sinä",
     "us": "Me",
     "them": "He",
     "noTrump": "Ei valttia",
@@ -435,6 +435,7 @@
     "cardsInHand": "Kortteja kädessä: {{n}}",
     "lastTrickBtn": "Näytä viime tikki",
     "trickWonBy": "{{name}} vei tikin",
+    "youTookTrick": "Veit tikin",
     "leadsNow": "{{name}} ajaa",
     "youLead": "Sinä ajat",
     "secondsShort": "s",
@@ -494,6 +495,7 @@
     "contractless": "Kaikki sanoivat ohi — ei huutajaa",
     "contractMade": "Tarjous {{contract}} täyttyi — {{name}}",
     "contractFailed": "Pelaajan {{name}} huuto {{contract}} ei onnistunut.",
+    "contractFailedYou": "Huutosi {{contract}} ei onnistunut.",
     "dealResults": "Jaon tulokset",
     "standingsTitle": "Tilanne",
     "continue": "Jatka",
@@ -501,6 +503,7 @@
     "nextDealSoon": "Seuraava jako alkaa pian…",
     "redealTitle": "Uusi jako",
     "redealByReason": "{{name}} vaatii uutta jakoa, koska {{reason}}",
+    "redealByYou": "Vaadit uutta jakoa",
     "redealReasonFourSixes": "hänellä on kädessään kaikki neljä kuutosta",
     "redealReasonThreeSixes": "hänellä on kädessään vähintään kolme kuutosta",
     "redealReasonNoneAboveJack": "hänellä ei ole yhtään jätkää korkeampaa korttia",
@@ -515,7 +518,10 @@
     "waitRematch": "Odotetaan, että isäntä käynnistää uusinnan…",
     "backToMenu": "Takaisin valikkoon",
     "laapari": "LÄPÄRI!",
-    "laapariBy": "{{name}} vei kaikki tikit"
+    "laapariBy": "{{name}} vei kaikki tikit",
+    "laapariYou": "Veit kaikki tikit",
+    "laapariUs": "Veitte kaikki tikit",
+    "laapariThem": "Vastustajat veivät kaikki tikit"
   },
   "emote": {
     "open": "Reaktiot",

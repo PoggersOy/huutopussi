@@ -46,18 +46,22 @@ function Count({
 export function DealContractLine({
   result,
   nameOf,
+  me = null,
 }: {
   result: DealResult;
   nameOf: (seat: Seat) => string;
+  /** The viewer's seat, when their own failed contract should address them. */
+  me?: Seat | null;
 }) {
   const { t } = useTranslation();
   if (result.declarer === null) {
     return <p className="dim tsheet__center">{t('overlay.contractless')}</p>;
   }
   if (result.contract === null || result.made === null) return null;
+  const failedKey = result.declarer === me ? 'overlay.contractFailedYou' : 'overlay.contractFailed';
   return (
     <p className={result.made ? 'overlay__made' : 'overlay__failed'}>
-      {t(result.made ? 'overlay.contractMade' : 'overlay.contractFailed', {
+      {t(result.made ? 'overlay.contractMade' : failedKey, {
         contract: result.contract,
         name: nameOf(result.declarer),
       })}

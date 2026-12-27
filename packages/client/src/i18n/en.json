@@ -384,8 +384,7 @@
   },
   "pwa": {
     "updateAvailable": "A new version is available",
-    "reload": "Update",
-    "offlineReady": "Ready to play offline-installed"
+    "reload": "Update"
   },
   "phase": {
     "bidding": "Bidding",
@@ -410,6 +409,7 @@
     "S": "Spades"
   },
   "table": {
+    "me": "You",
     "us": "Us",
     "them": "Them",
     "noTrump": "No trump",
@@ -435,6 +435,7 @@
     "cardsInHand": "Cards in hand: {{n}}",
     "lastTrickBtn": "Show last trick",
     "trickWonBy": "{{name}} took the trick",
+    "youTookTrick": "You took the trick",
     "leadsNow": "{{name}} leads",
     "youLead": "You lead",
     "secondsShort": "s",
@@ -494,6 +495,7 @@
     "contractless": "Everyone passed — no declarer",
     "contractMade": "Contract {{contract}} made — {{name}}",
     "contractFailed": "Contract {{contract}} failed — {{name}}",
+    "contractFailedYou": "Contract {{contract}} failed — You",
     "dealResults": "Deal results",
     "standingsTitle": "Standings",
     "continue": "Continue",
@@ -501,6 +503,7 @@
     "nextDealSoon": "Next deal starts soon…",
     "redealTitle": "New deal",
     "redealByReason": "{{name}} demands a redeal because {{reason}}",
+    "redealByYou": "You demand a redeal",
     "redealReasonFourSixes": "they hold all four sixes",
     "redealReasonThreeSixes": "they hold three or more sixes",
     "redealReasonNoneAboveJack": "they have nothing above a jack",
@@ -515,7 +518,10 @@
     "waitRematch": "Waiting for the host to start a rematch…",
     "backToMenu": "Back to menu",
     "laapari": "CLEAN SWEEP!",
-    "laapariBy": "{{name}} took every trick"
+    "laapariBy": "{{name}} took every trick",
+    "laapariYou": "You took every trick",
+    "laapariUs": "You two took every trick",
+    "laapariThem": "Your opponents took every trick"
   },
   "emote": {
     "open": "Reactions",

@@ -320,7 +320,39 @@ export function Home() {
 
         <h2 className="home-heading">{t('home.chooseMode')}</h2>
 
-        {/* 1 — Online matchmaking. */}
+        {/* 1 — Quick match against bots: what nearly everyone comes for. */}
+        <section className="mode-card">
+          <div className="mode-card__head">
+            <span className="mode-card__icon" aria-hidden="true">
+              🤖
+            </span>
+            <div className="mode-card__text">
+              <h3 className="mode-card__title">{t('home.bots.title')}</h3>
+              <p className="dim mode-card__desc">{t('home.bots.desc')}</p>
+            </div>
+          </div>
+          <div className="stack">
+            <span className="dim">{t('home.bots.difficulty')}</span>
+            <div className="seg seg--dense">
+              {BOT_LEVELS.map((level) => (
+                <button
+                  type="button"
+                  key={level}
+                  className="seg__opt"
+                  aria-pressed={difficulty === level}
+                  onClick={() => chooseDifficulty(level)}
+                >
+                  {t(`home.bots.level.${level}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="btn--primary" onClick={onQuickBots} disabled={busy}>
+            {pending === 'quick' ? t('connection.connecting') : t('home.bots.action')}
+          </button>
+        </section>
+
+        {/* 2 — Online matchmaking (highlighted while someone is waiting). */}
         <section className="mode-card">
           <div className="mode-card__head">
             <span className="mode-card__icon" aria-hidden="true">
@@ -352,7 +384,12 @@ export function Home() {
             </button>
           </div>
           {ranked && !signedIn && <span className="dim">{t('matchmaking.rankedSignInHint')}</span>}
-          <button type="button" className="btn--primary" onClick={onFindMatch} disabled={busy}>
+          <button
+            type="button"
+            className={waiting > 0 ? 'btn--primary' : undefined}
+            onClick={onFindMatch}
+            disabled={busy}
+          >
             {pending === 'find' ? t('matchmaking.searching') : t('home.online.action')}
             {pending !== 'find' && waiting > 0 && (
               <span className="mm-count">
@@ -360,38 +397,6 @@ export function Home() {
                 · {t('matchmaking.waitingCount', { count: waiting })}
               </span>
             )}
-          </button>
-        </section>
-
-        {/* 2 — Quick match against bots. */}
-        <section className="mode-card">
-          <div className="mode-card__head">
-            <span className="mode-card__icon" aria-hidden="true">
-              🤖
-            </span>
-            <div className="mode-card__text">
-              <h3 className="mode-card__title">{t('home.bots.title')}</h3>
-              <p className="dim mode-card__desc">{t('home.bots.desc')}</p>
-            </div>
-          </div>
-          <div className="stack">
-            <span className="dim">{t('home.bots.difficulty')}</span>
-            <div className="seg seg--dense">
-              {BOT_LEVELS.map((level) => (
-                <button
-                  type="button"
-                  key={level}
-                  className="seg__opt"
-                  aria-pressed={difficulty === level}
-                  onClick={() => chooseDifficulty(level)}
-                >
-                  {t(`home.bots.level.${level}`)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <button type="button" onClick={onQuickBots} disabled={busy}>
-            {pending === 'quick' ? t('connection.connecting') : t('home.bots.action')}
           </button>
         </section>
 

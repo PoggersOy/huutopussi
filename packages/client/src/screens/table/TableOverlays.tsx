@@ -7,6 +7,7 @@
  */
 import {
   type DealResult,
+  partnerOf,
   type RedealReason,
   SEATS,
   type Seat,
@@ -54,8 +55,11 @@ export function RedealOverlay({
   until,
   reason,
   nameOf,
+  me,
 }: {
   seat: Seat;
+  /** Viewer's seat; null = spectator. */
+  me: Seat | null;
   /** Epoch ms the fresh deal is expected (store's REDEAL_COUNTDOWN_MS ahead). */
   until: number;
   /** The specific condition the demanding hand met, straight from the event. */
@@ -75,10 +79,12 @@ export function RedealOverlay({
       <div className="overlay__panel stack">
         <h2>{t('overlay.redealTitle')}</h2>
         <p className="tsheet__center">
-          {t('overlay.redealByReason', {
-            name: nameOf(seat),
-            reason: t(REDEAL_REASON_KEY[reason]),
-          })}
+          {seat === me
+            ? t('overlay.redealByYou')
+            : t('overlay.redealByReason', {
+                name: nameOf(seat),
+                reason: t(REDEAL_REASON_KEY[reason]),
+              })}
         </p>
         <p className="redeal__count" aria-live="polite">
           {secs > 0 ? t('overlay.redealIn', { n: secs }) : t('overlay.redealingNow')}
@@ -207,7 +213,7 @@ export function DealScoredOverlay({
   players,
   nameOf,
   solo,
-  seated,
+  me,
 }: {
   result: DealResult;
   /** Running match totals (already include this deal's deltas). */
@@ -217,8 +223,8 @@ export function DealScoredOverlay({
   nameOf: (seat: Seat) => string;
   /** Solo-vs-bots game → player-paced "Jatka"; else a next-deal countdown. */
   solo: boolean;
-  /** This viewer holds a seat (only a seated player can press "Jatka"). */
-  seated: boolean;
+  /** Viewer's seat; null = spectator (only a seated player can press "Jatka"). */
+  me: Seat | null;
 }) {
   const { t } = useTranslation();
   const order = sideOrder(players, mySide);
@@ -230,25 +236,31 @@ export function DealScoredOverlay({
   const totalTricks = result.sides.reduce((a, s) => a + s.tricks, 0);
   const sweepSide = totalTricks > 0 ? result.sides.findIndex((s) => s.tricks === totalTricks) : -1;
   const laapari = sweepSide >= 0;
-  const laapariMine = laapari && (sweepSide as Side) === mySide;
+  const laapariMine = laapari && me !== null && (sweepSide as Side) === mySide;
+  const laapariBy = (): string => {
+    if (laapariMine) return t(players === 4 ? 'overlay.laapariUs' : 'overlay.laapariYou');
+    if (players !== 4) return t('overlay.laapariBy', { name: nameOf(sweepSide as Seat) });
+    if (me !== null) return t('overlay.laapariThem');
+    const pair = `${nameOf(sweepSide as Seat)} & ${nameOf(partnerOf(sweepSide as Seat))}`;
+    return t('overlay.laapariBy', { name: pair });
+  };
 
   return (
     <div className="overlay" role="dialog" aria-modal="true">
       <div className="overlay__panel stack">
         {laapari && (
           <div className={`laapari${laapariMine ? ' laapari--mine' : ''}`}>
-            <Confetti count={50} />
+            {/* The sweep is always announced, but only its own side celebrates. */}
+            {laapariMine && <Confetti count={50} />}
             <span className="laapari__word">
               <span className="laapari__shock" aria-hidden="true" />
               {t('overlay.laapari')}
             </span>
-            <span className="laapari__by dim">
-              {t('overlay.laapariBy', { name: sideLabel(sweepSide as Side) })}
-            </span>
+            <span className="laapari__by dim">{laapariBy()}</span>
           </div>
         )}
         <h2>{t('overlay.dealResults')}</h2>
-        <DealContractLine result={result} nameOf={nameOf} />
+        <DealContractLine result={result} nameOf={nameOf} me={me} />
         <DealBreakdownTable
           result={result}
           scores={scores}
@@ -256,7 +268,7 @@ export function DealScoredOverlay({
           sideLabel={sideLabel}
           animate
         />
-        <NextDealPrompt solo={solo} seated={seated} />
+        <NextDealPrompt solo={solo} seated={me !== null} />
       </div>
     </div>
   );
