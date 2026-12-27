@@ -48,8 +48,35 @@ function isCloudflare(ip: string): boolean {
   return family !== 0 && cloudflare.check(ip, family === 6 ? 'ipv6' : 'ipv4');
 }
 
-/** Best-effort client IP. Used only for rate limits and quotas, never stored. */
+/**
+ * One key per subscriber. An IPv6 customer gets at least a whole /64, so a full
+ * address would let anyone dodge the limits by hopping within their own network;
+ * IPv4-mapped addresses (`::ffff:a.b.c.d`) collapse to the plain IPv4 form.
+ */
+function limitKey(ip: string): string {
+  const bare = ip.split('%')[0] ?? ip; // drop a link-local zone id
+  if (isIP(bare) !== 6) return ip;
+  // The URL parser yields the canonical form: lowercase hex, no dotted quad.
+  const [head = '', tail] = new URL(`http://[${bare}]/`).hostname.slice(1, -1).split('::');
+  const left = head === '' ? [] : head.split(':');
+  const right = tail === undefined || tail === '' ? [] : tail.split(':');
+  const groups = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  if (groups.slice(0, 5).every((g) => g === '0') && groups[5] === 'ffff') {
+    return groups
+      .slice(6)
+      .map((g) => Number.parseInt(g, 16))
+      .flatMap((n) => [n >> 8, n & 255])
+      .join('.');
+  }
+  return `${groups.slice(0, 4).join(':')}::/64`;
+}
+
+/** Best-effort client key. Used only for rate limits and quotas, never stored. */
 export function clientIp(req: Pick<IncomingMessage, 'headers' | 'socket'>): string {
+  return limitKey(rawClientIp(req));
+}
+
+function rawClientIp(req: Pick<IncomingMessage, 'headers' | 'socket'>): string {
   const fly = req.headers['fly-client-ip'];
   if (typeof fly === 'string' && fly.length > 0) {
     const player = req.headers['cf-connecting-ip'];

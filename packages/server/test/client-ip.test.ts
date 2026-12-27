@@ -20,6 +20,17 @@ test('ignores a cf-connecting-ip that did not come through Cloudflare', () => {
   expect(ip({ 'fly-client-ip': '172.68.1.2', 'cf-connecting-ip': 'junk' })).toBe('172.68.1.2');
 });
 
+test('IPv6 addresses in one /64 share a key; mapped IPv4 is plain IPv4', () => {
+  const via = (player: string) => ip({ 'fly-client-ip': '172.68.1.2', 'cf-connecting-ip': player });
+  expect(via('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+  expect(via('2001:DB8:1:2:ffff:eeee:dddd:cccc')).toBe('2001:db8:1:2::/64');
+  expect(via('2001:db8:1:3::1')).not.toBe(via('2001:db8:1:2::1'));
+  expect(via('::ffff:198.51.100.7')).toBe('198.51.100.7');
+  // The same holds without Cloudflare, and for the bare socket address.
+  expect(ip({ 'fly-client-ip': '2001:db8::5' })).toBe('2001:db8:0:0::/64');
+  expect(clientIp({ headers: {}, socket: { remoteAddress: '::1' } } as never)).toBe('0:0:0:0::/64');
+});
+
 test('two players behind one Cloudflare edge have separate room quotas', async () => {
   const server = createServer({
     port: 0,
