@@ -12,15 +12,7 @@
  * echo of the action); clients derive trick/deal completion from the snapshot.
  */
 import { randomInt, randomUUID } from 'node:crypto';
-import * as fs from 'node:fs';
 import * as http from 'node:http';
-import { basename, extname, join, normalize, resolve, sep } from 'node:path';
-import {
-  counterProgress,
-  earnedTitles,
-  effectiveTitleId,
-  type StatsContext,
-} from '@hp/achievements';
 import {
   activeSeats,
   allowedActions,
@@ -40,8 +32,6 @@ import {
   redactViewFor,
   type Seat,
   type Side,
-  sideCount,
-  sideOf,
   validateAction,
 } from '@hp/engine';
 import {
@@ -49,30 +39,32 @@ import {
   type ClientMsg,
   type ConfigPatch,
   clientMsgSchema,
-  configPatchSchema,
   type Emote,
   type LobbyCmd,
   type MatchRatingResult,
   PROTOCOL_VERSION,
-  type SeatRatingResult,
   type ServerMsg,
   type TurnInfo,
 } from '@hp/protocol';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { backfillAchievementsOnce, evaluateMatchAchievements } from './achievements.js';
-import { AUTH_TOKEN_TTL_MS, createGoogleVerifier, hashToken, mintToken } from './auth.js';
+import { hashToken } from './auth.js';
 import { computeBotAction, getBot, getFallbackBot } from './botRunner.js';
 import { clientIp } from './clientIp.js';
+import { applyConfigPatch } from './configPatch.js';
 import {
   Db,
   EVENT_RETENTION_MS,
   GUEST_NAME_RETENTION_MS,
   INACTIVE_ROOM_RETENTION_MS,
-  MAX_RULE_CONFIGS,
-  type RatingUpdate,
   type UserRow,
 } from './db.js';
-import { computeRatingChanges, PROVISIONAL_GAMES, type SideInput } from './elo.js';
+import { PROVISIONAL_GAMES } from './elo.js';
+import { createAccountApi, isAccountPath } from './http/account.js';
+import { createRoomsApi } from './http/rooms.js';
+import { createStaticSite } from './http/static.js';
+import { fixedWindowLimited, sendHttpJson, setHttpSecurityHeaders } from './http/util.js';
+import { applyRatingCache, planMatchRating, signedInParticipants } from './matchRating.js';
 import {
   allSeatsFilled,
   anyHumanConnected,
@@ -80,10 +72,8 @@ import {
   generateRoomCode,
   hostSessionOf,
   type MatchRosterEntry,
-  ROOM_CODE_ALPHABET,
   type Room,
   type RoomMatchmaking,
-  type RoomStatus,
   type RoomTableSettings,
   roomPublic,
   sessionAtSeat,
@@ -107,9 +97,6 @@ import {
   startIdleTimer,
   type TimerConfig,
 } from './timers.js';
-
-/** Room-code validator for the /api/rooms probe (single source: the alphabet). */
-const ROOM_CODE_RE = new RegExp(`^[${ROOM_CODE_ALPHABET}]{5}$`);
 
 export interface ServerOpts {
   /** Bind host. Tests bind 127.0.0.1 (the default); prod passes 0.0.0.0. */
@@ -166,17 +153,6 @@ export interface HpServer {
   close(): Promise<void>;
 }
 
-/**
- * Result of costing a finished match's ratings: the wire payload, the durable
- * db updates, and the in-memory session-cache refreshes (kept separate so they
- * can be applied at the right moments — writes inside the txn, cache after it).
- */
-interface RatingPlan {
-  result: MatchRatingResult;
-  updates: RatingUpdate[];
-  cache: Array<{ session: Session; rating: number; provisional: boolean }>;
-}
-
 const ALL_CARDS: readonly Card[] = makeDeck();
 /** How often data past its retention period is deleted while running. */
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -191,195 +167,6 @@ export function cryptoShuffle<T>(items: readonly T[]): T[] {
     out[j] = a;
   }
   return out;
-}
-
-type ConfigPatchResult =
-  | { ok: true; config: RuleConfig }
-  | { ok: false; code: string; params: Record<string, string | number> };
-
-/**
- * Applies a host config patch on top of `current`. The client always sends a
- * COMPLETE config (there is no named base ruleset on the wire), but individual
- * fields are still merged so partial patches (e.g. a lone `players` change)
- * work. Cross-field validity that the per-field zod schema cannot see is
- * enforced on the RESULT; an invalid patch is rejected wholesale (the room
- * config is left untouched).
- */
-export function applyConfigPatch(current: RuleConfig, patch: ConfigPatch): ConfigPatchResult {
-  const bad = (field: string): ConfigPatchResult => ({
-    ok: false,
-    code: 'error.badConfig',
-    params: { field },
-  });
-  const next: RuleConfig = { ...current };
-  const nextMut = next as unknown as Record<string, unknown>;
-  for (const [key, value] of Object.entries(patch)) {
-    if (value !== undefined) nextMut[key] = value;
-  }
-  // Koinipakka options exist only in the 2-3p modes...
-  if (next.players === 4) {
-    if (patch.talonSize !== undefined) return bad('talonSize');
-    if (patch.openTalon !== undefined) return bad('openTalon');
-  } else if (patch.exchangeCount !== undefined) {
-    // ...and the partner exchange only in 4p.
-    return bad('exchangeCount');
-  }
-  if (next.maxBid !== null && next.minBid > next.maxBid) return bad('minBid');
-  // Bid bounds must be bidStep-aligned or forced openings/maxBid become unreachable.
-  if (next.minBid % next.bidStep !== 0) return bad('minBid');
-  if (next.maxBid !== null && next.maxBid % next.bidStep !== 0) return bad('maxBid');
-  return { ok: true, config: next };
-}
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json',
-  '.woff2': 'font/woff2',
-  '.map': 'application/json',
-  '.txt': 'text/plain; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
-};
-
-/**
- * Epoch-ms of the most recent midnight in `timeZone`, derived from `nowMs`.
- * Reads the wall-clock time-of-day in that zone (via Intl, so DST is handled
- * for free) and subtracts it from `nowMs` — no offset table needed.
- */
-function startOfDayMs(nowMs: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(nowMs));
-  const field = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const msIntoDay =
-    ((field('hour') * 60 + field('minute')) * 60 + field('second')) * 1000 + (nowMs % 1000);
-  return nowMs - msIntoDay;
-}
-
-/**
- * Fixed-window per-key limiter shared by the lightweight HTTP probes. Returns
- * true when `key` has exceeded `max` hits in the current `windowMs`. Expired
- * buckets are evicted lazily (only once the map grows past a threshold) so it
- * can't leak memory under IP churn while staying allocation-free on the hot path.
- */
-function fixedWindowLimited(
-  buckets: Map<string, { count: number; resetAt: number }>,
-  key: string,
-  now: number,
-  windowMs: number,
-  max: number,
-): boolean {
-  const bucket = buckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    if (buckets.size > 5000) {
-      for (const [k, v] of buckets) if (v.resetAt <= now) buckets.delete(k);
-    }
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return false;
-  }
-  bucket.count += 1;
-  return bucket.count > max;
-}
-
-/**
- * Pages with pre-rendered HTML (client/scripts/prerender-seo.mjs) → directory in
- * the client build. If one is missing, the plain SPA shell is served instead.
- */
-const PRERENDERED_PAGES = new Map([
-  ['/', 'home'],
-  ['/saannot', 'saannot'],
-  ['/opettele', 'opettele'],
-  ['/en', 'en'],
-  ['/en/rules', 'en/rules'],
-]);
-
-/**
- * Served as /sw.js on alias hosts. Browsers that installed the app there run it
- * from a service-worker cache and would never see the redirect; this worker
- * replaces the old one and removes itself, so their next page load does. It
- * leaves open pages alone — someone may be in the middle of a game.
- */
-const RETIRE_SERVICE_WORKER = `self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
-      .then(() => self.registration.unregister()),
-  );
-});
-`;
-
-/**
- * The client-side routes React Router knows how to render (mirror of
- * client/src/App.tsx). A known route falls back to the SPA shell with a 200;
- * an unknown one still serves the shell — so the client shows its NotFound
- * screen — but with a 404 status. If this drifts from App.tsx the only cost is
- * a real route reporting 404 while still rendering; functionality is unaffected.
- */
-function isKnownAppRoute(pathname: string): boolean {
-  return (
-    pathname === '/' ||
-    pathname === '/history' ||
-    pathname === '/saannot' ||
-    pathname === '/rules' ||
-    pathname === '/privacy' ||
-    pathname === '/profile' ||
-    pathname === '/opettele' ||
-    pathname === '/en' ||
-    pathname === '/en/rules' ||
-    pathname === '/learn' ||
-    pathname.startsWith('/r/') ||
-    pathname.startsWith('/opettele/') ||
-    pathname.startsWith('/learn/')
-  );
-}
-
-/**
- * `Cache-Control` for a static asset. Critical for PWA update propagation: if
- * the origin sends no header, the CDN (Cloudflare) invents `max-age=14400`,
- * which pins a *stale service worker* for 4h so new deploys are never even
- * detected. So we send explicit, correct policies:
- *
- *  - `sw.js` / `registerSW.js` / the app shell / the manifest → `no-cache`
- *    (may be stored, but MUST be revalidated before use). These gate every
- *    update, so they must always reflect the latest deploy.
- *  - content-hashed build output (`/assets/*`, `workbox-<hash>.js`) → cache
- *    forever + `immutable`: the filename changes when the bytes change, so a
- *    given URL is safe to keep indefinitely.
- *  - everything else (icons, logo, favicon) → revalidate daily.
- *
- * (Cloudflare must also be told to honour these — Browser Cache TTL "Respect
- * Existing Headers", and a rule to bypass the edge cache for `/sw.js`.)
- */
-function cacheControlFor(filePath: string): string {
-  const base = basename(filePath);
-  if (
-    base === 'sw.js' ||
-    base === 'registerSW.js' ||
-    base === 'index.html' ||
-    base.endsWith('.webmanifest')
-  ) {
-    return 'no-cache';
-  }
-  if (filePath.includes(`${sep}assets${sep}`) || /^workbox-[\w-]+\.js$/.test(base)) {
-    return 'public, max-age=31536000, immutable';
-  }
-  return 'public, max-age=86400';
-}
-
-/** Host header without its port, lower-cased. */
-function requestHost(req: http.IncomingMessage): string {
-  return (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
 }
 
 export function createServer(opts: ServerOpts = {}): HpServer {
@@ -397,7 +184,6 @@ export function createServer(opts: ServerOpts = {}): HpServer {
   const wsRateLimit = opts.wsRateLimit ?? { windowMs: 10_000, maxMessages: 120 };
   const db = new Db(opts.dbPath ?? './data/hp.db');
   const googleClientId = opts.googleClientId ?? null;
-  const verifyGoogle = createGoogleVerifier(googleClientId);
   const matchmakingConfig = opts.matchmakingConfig;
   const canonicalOrigin = opts.canonicalOrigin ?? null;
   const aliasHosts = new Set(opts.aliasHosts ?? []);
@@ -771,124 +557,6 @@ export function createServer(opts: ServerOpts = {}): HpServer {
 
   // ── game flow ───────────────────────────────────────────────────────────────
 
-  /** Empty (unrated) plan — the common case (guest/bot present, or a tie seat). */
-  const UNRATED_PLAN: RatingPlan = {
-    result: { rated: false, perSeat: [] },
-    updates: [],
-    cache: [],
-  };
-
-  /**
-   * Cost the Elo of a just-finished match. Rated ONLY when every active seat is
-   * a distinct signed-in human (no bots, no guests, no account twice); any other
-   * shape returns the unrated plan (no rating/streak change). Pure reads +
-   * computation — persistence and cache application happen in the caller.
-   */
-  function planMatchRating(
-    room: Room,
-    matchId: string,
-    finalState: MatchState,
-    now: number,
-  ): RatingPlan {
-    const players = room.config.players;
-    if (finalState.winnerSide === null) return UNRATED_PLAN;
-    if (!room.ratingEligible) return UNRATED_PLAN;
-    const seats = activeSeats(players);
-
-    // Eligibility + gather each seat's account, keyed by seat.
-    const userBySeat = new Map<Seat, UserRow>();
-    const seenUsers = new Set<string>();
-    for (const seat of seats) {
-      const participant = room.matchRoster.find((p) => p.seat === seat);
-      if (!participant || participant.kind !== 'human' || participant.userId === null) {
-        return UNRATED_PLAN;
-      }
-      if (seenUsers.has(participant.userId)) return UNRATED_PLAN;
-      seenUsers.add(participant.userId);
-      const u = db.getUserById(participant.userId);
-      if (!u) return UNRATED_PLAN;
-      userBySeat.set(seat, u);
-    }
-
-    // Group seats into their sides (4p pairs; 2-3p one seat per side).
-    const n = sideCount(room.config);
-    const memberSeatsBySide: Seat[][] = Array.from({ length: n }, () => []);
-    for (const seat of seats) {
-      const bucket = memberSeatsBySide[sideOf(seat, players)];
-      if (bucket) bucket.push(seat);
-    }
-
-    const sides: SideInput[] = memberSeatsBySide.map((memberSeats, side) => ({
-      members: memberSeats.map((seat) => {
-        const u = userBySeat.get(seat);
-        if (!u) throw new Error('planMatchRating: missing user for seat');
-        return { rating: u.rating, gamesPlayed: u.gamesPlayed, streakBefore: u.winStreak };
-      }),
-      finalScore: finalState.scores[side] ?? 0,
-      isWinner: side === finalState.winnerSide,
-    }));
-
-    const changes = computeRatingChanges(sides);
-    const updates: RatingUpdate[] = [];
-    const perSeat: SeatRatingResult[] = [];
-    const cache: RatingPlan['cache'] = [];
-    memberSeatsBySide.forEach((memberSeats, side) => {
-      const sideChanges = changes[side];
-      memberSeats.forEach((seat, k) => {
-        const u = userBySeat.get(seat);
-        const r = sideChanges?.[k];
-        const s = sessionAtSeat(room, seat);
-        if (!u || !r) throw new Error('planMatchRating: change/seat mismatch');
-        const isWin = side === finalState.winnerSide;
-        updates.push({
-          matchId,
-          userId: u.id,
-          seat,
-          ratingBefore: u.rating,
-          ratingAfter: r.newRating,
-          delta: r.delta,
-          newStreak: r.newStreak,
-          isWin,
-          createdAt: now,
-        });
-        perSeat.push({ seat, userId: u.id, before: u.rating, after: r.newRating, delta: r.delta });
-        if (s?.userId === u.id) {
-          cache.push({
-            session: s,
-            rating: r.newRating,
-            provisional: u.gamesPlayed + 1 < PROVISIONAL_GAMES,
-          });
-        }
-      });
-    });
-    return { result: { rated: true, perSeat }, updates, cache };
-  }
-
-  /** Applies a rating plan's in-memory session-cache refreshes (post-commit). */
-  function applyRatingCache(plan: RatingPlan): void {
-    for (const c of plan.cache) {
-      c.session.rating = c.rating;
-      c.session.provisional = c.provisional;
-    }
-  }
-
-  /** Distinct signed-in humans captured when the match started. */
-  function signedInParticipants(room: Room): Array<{ seat: Seat; userId: string }> {
-    const out: Array<{ seat: Seat; userId: string }> = [];
-    const counts = new Map<string, number>();
-    for (const p of room.matchRoster) {
-      if (p.kind === 'human' && p.userId !== null) {
-        counts.set(p.userId, (counts.get(p.userId) ?? 0) + 1);
-      }
-    }
-    for (const p of room.matchRoster) {
-      if (p.kind === 'human' && p.userId !== null && counts.get(p.userId) === 1) {
-        out.push({ seat: p.seat, userId: p.userId });
-      }
-    }
-    return out;
-  }
-
   /**
    * Applies an already-validated event chain: persist in ONE transaction,
    * update state, then broadcast exactly one 'update' per recipient.
@@ -910,7 +578,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     // rating rows INSIDE it so they commit atomically with finishMatch.
     const matchEnding = events.some((e) => e.type === 'matchEnded');
     const finishedAtMs = Date.now();
-    const ratingPlan = matchEnding ? planMatchRating(room, matchId, state, finishedAtMs) : null;
+    const ratingPlan = matchEnding ? planMatchRating(db, room, matchId, state, finishedAtMs) : null;
     // Seat-indexed roster at match end, for the history deal-browser's labels.
     const finalNames = matchEnding
       ? activeSeats(room.config.players).map((seat) => sessionAtSeat(room, seat)?.nickname ?? null)
@@ -1567,20 +1235,29 @@ export function createServer(opts: ServerOpts = {}): HpServer {
    */
   function unlinkLiveUserSessions(userId: string): void {
     const changedRooms = new Set<Room>();
-    for (const session of sessionsByToken.values()) {
-      if (session.userId !== userId) continue;
+    const forget = (session: Session): void => {
       clearSessionAuth(session);
       // Otherwise a match still in progress would store the erased name at its end.
       session.nickname = null;
       db.saveSession(sessionRow(session));
       const room = roomsById.get(session.roomId);
-      if (room && !room.closed) {
-        for (const participant of room.matchRoster) {
-          if (participant.userId === userId) participant.userId = null;
-        }
+      if (room && !room.closed) changedRooms.add(room);
+    };
+    // The roster remembers the account even if the player has signed out since.
+    for (const room of roomsById.values()) {
+      for (const participant of room.matchRoster) {
+        if (participant.userId !== userId) continue;
+        participant.userId = null;
         room.ratingEligible = false;
-        changedRooms.add(room);
+        const session = sessionAtSeat(room, participant.seat);
+        if (session?.kind === 'human' && session.userId === null) forget(session);
       }
+    }
+    for (const session of sessionsByToken.values()) {
+      if (session.userId !== userId) continue;
+      forget(session);
+      const room = roomsById.get(session.roomId);
+      if (room) room.ratingEligible = false;
     }
     for (const room of changedRooms) broadcastRoom(room);
   }
@@ -2109,570 +1786,23 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     }
   }
 
-  // ── HTTP: healthz + static client (SPA fallback for /r/*) ──────────────────
+  // ── HTTP: routing (the endpoints live in ./http) ────────────────────────────
 
-  function serveStatic(pathname: string, res: http.ServerResponse): void {
-    if (!staticDir) {
-      res.writeHead(404, { 'content-type': 'text/plain' });
-      res.end('not found');
-      return;
-    }
-    const dir = resolve(staticDir);
-    const safe = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '');
-    let filePath = join(dir, safe);
-    if (!filePath.startsWith(dir)) {
-      res.writeHead(404, { 'content-type': 'text/plain' });
-      res.end('not found');
-      return;
-    }
-    const page = PRERENDERED_PAGES.get(pathname);
-    if (page !== undefined) filePath = join(dir, page, 'index.html');
-    fs.stat(filePath, (err, st) => {
-      if (!err && st.isFile()) {
-        streamFile(filePath, res);
-        return;
-      }
-      const indexHtml = join(dir, 'index.html');
-      // SPA fallback: root, room links (/r/CODE) and app screens serve index.html
-      // with a 200 — these are real routes the React router renders.
-      if (isKnownAppRoute(pathname)) {
-        streamFile(indexHtml, res);
-        return;
-      }
-      // Any OTHER extension-less path is an app route that doesn't exist: still
-      // serve the SPA shell (so the client renders its localized NotFound
-      // screen) but with a 404 status, so crawlers and probes see the truth.
-      // Missing paths that look like a file (they have an extension) stay a
-      // plain 404 — a bad asset URL should not masquerade as the app.
-      if (extname(pathname) === '') {
-        streamFile(indexHtml, res, 404);
-        return;
-      }
-      res.writeHead(404, { 'content-type': 'text/plain' });
-      res.end('not found');
-    });
-  }
-
-  function streamFile(filePath: string, res: http.ServerResponse, status = 200): void {
-    fs.readFile(filePath, (err, data) => {
-      if (err) {
-        res.writeHead(404, { 'content-type': 'text/plain' });
-        res.end('not found');
-        return;
-      }
-      res.writeHead(status, {
-        'content-type': MIME[extname(filePath)] ?? 'application/octet-stream',
-        'cache-control': cacheControlFor(filePath),
-      });
-      res.end(data);
-    });
-  }
-
-  // ── HTTP: auth + profile JSON API ──────────────────────────────────────────
-
-  function sendHttpJson(res: http.ServerResponse, status: number, body: unknown): void {
-    res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(body));
-  }
-
-  /** Baseline browser hardening for every HTTP response (static and JSON). */
-  function setHttpSecurityHeaders(res: http.ServerResponse): void {
-    res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('x-frame-options', 'DENY');
-    res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
-    res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()');
-    // Google Identity Services uses a popup; this preserves opener isolation
-    // without breaking that explicitly supported login flow.
-    res.setHeader('cross-origin-opener-policy', 'same-origin-allow-popups');
-    // Dynamic room/auth responses must never be cached by a browser or proxy.
-    // streamFile overrides this with the asset-specific policy below.
-    res.setHeader('cache-control', 'no-store');
-  }
-
-  /** Read a size-capped JSON request body (POST endpoints only). */
-  function readJsonBody(req: http.IncomingMessage, maxBytes: number): Promise<unknown> {
-    return new Promise((resolvePromise, reject) => {
-      let size = 0;
-      const chunks: Buffer[] = [];
-      req.on('data', (c: Buffer) => {
-        size += c.length;
-        if (size > maxBytes) {
-          reject(new Error('body too large'));
-          req.destroy();
-          return;
-        }
-        chunks.push(c);
-      });
-      req.on('end', () => {
-        try {
-          const text = Buffer.concat(chunks).toString('utf8');
-          resolvePromise(text.length > 0 ? JSON.parse(text) : {});
-        } catch {
-          reject(new Error('bad json'));
-        }
-      });
-      req.on('error', reject);
-    });
-  }
-
-  /**
-   * Validates a saved-rule-config request body `{ name, config }`. `name` is a
-   * trimmed 1-40 char label; `config` is validated per-field via the wire schema
-   * and completed onto the "Oletus" base into a full RuleConfig. Player-count
-   * mode gating is intentionally skipped — a saved config is player-count-
-   * agnostic; the lobby strips the incompatible fields when a room is created.
-   * Also enforces the bid-bound relationships the per-field schema can't see.
-   * Returns null on any validation failure.
-   */
-  async function parseRuleConfigBody(
-    req: http.IncomingMessage,
-  ): Promise<{ name: string; config: RuleConfig } | null> {
-    let body: unknown;
-    try {
-      body = await readJsonBody(req, 8 * 1024);
-    } catch {
-      return null;
-    }
-    if (typeof body !== 'object' || body === null) return null;
-    const rawName = (body as { name?: unknown }).name;
-    const name = typeof rawName === 'string' ? rawName.trim() : '';
-    if (name.length < 1 || name.length > 40) return null;
-    const parsed = configPatchSchema.safeParse((body as { config?: unknown }).config);
-    if (!parsed.success) return null;
-    const config: RuleConfig = { ...ILLISOFT_RULES };
-    const mut = config as unknown as Record<string, unknown>;
-    for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) mut[k] = v;
-    if (config.maxBid !== null && config.minBid > config.maxBid) return null;
-    if (config.minBid % config.bidStep !== 0) return null;
-    if (config.maxBid !== null && config.maxBid % config.bidStep !== 0) return null;
-    return { name, config };
-  }
-
-  const authRate = new Map<string, { count: number; resetAt: number }>();
-  const AUTH_RATE_WINDOW_MS = 60_000;
-  const AUTH_RATE_MAX = 30; // per IP per minute across the auth endpoints
-
-  /** Fixed-window per-IP limiter for the auth endpoints; true = over the cap. */
-  function authRateLimited(req: http.IncomingMessage, now: number): boolean {
-    return fixedWindowLimited(authRate, clientIp(req), now, AUTH_RATE_WINDOW_MS, AUTH_RATE_MAX);
-  }
-
-  // Strict per-IP limiter + 1-hour cache for GET /stats. The snapshot only
-  // shifts with real activity, so an hourly recompute is plenty; the cache
-  // keeps even the allowed hits off the db, and the low ceiling blocks floods
-  // (the aggregate is cheap, but nothing should be hammering an admin probe).
-  const statsRate = new Map<string, { count: number; resetAt: number }>();
-  const STATS_RATE_WINDOW_MS = 60_000;
-  const STATS_RATE_MAX = 6; // per IP per minute — far below auth's 30
-  const STATS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-  let statsCache: { since: number; body: string; computedAt: number } | null = null;
-  const roomProbeRate = new Map<string, { count: number; resetAt: number }>();
-  const ROOM_PROBE_WINDOW_MS = 60_000;
-  const ROOM_PROBE_PER_IP_MAX = 30;
-  const ROOM_PROBE_GLOBAL_MAX = 600;
-
-  async function handleRoomProbe(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
-  ): Promise<void> {
-    if (req.method !== 'POST') {
-      res.writeHead(405, { 'content-type': 'text/plain' });
-      res.end('method not allowed');
-      return;
-    }
-    const now = Date.now();
-    if (
-      fixedWindowLimited(
-        roomProbeRate,
-        `ip:${clientIp(req)}`,
-        now,
-        ROOM_PROBE_WINDOW_MS,
-        ROOM_PROBE_PER_IP_MAX,
-      ) ||
-      fixedWindowLimited(roomProbeRate, 'global', now, ROOM_PROBE_WINDOW_MS, ROOM_PROBE_GLOBAL_MAX)
-    ) {
-      sendHttpJson(res, 429, { error: 'rate_limited' });
-      return;
-    }
-    let body: unknown;
-    try {
-      body = await readJsonBody(req, 4 * 1024);
-    } catch {
-      sendHttpJson(res, 400, { error: 'bad_request' });
-      return;
-    }
-    const requested =
-      typeof body === 'object' &&
-      body !== null &&
-      Array.isArray((body as { rooms?: unknown }).rooms)
-        ? (body as { rooms: unknown[] }).rooms.slice(0, 8)
-        : [];
-    const seen = new Set<string>();
-    const result: Array<{
-      code: string;
-      status: RoomStatus;
-      seatsFilled: number;
-      seatsTotal: number;
-    }> = [];
-    for (const raw of requested) {
-      if (typeof raw !== 'object' || raw === null) continue;
-      const codeRaw = (raw as { code?: unknown }).code;
-      const token = (raw as { sessionToken?: unknown }).sessionToken;
-      if (typeof codeRaw !== 'string' || typeof token !== 'string') continue;
-      const code = codeRaw.trim().toUpperCase();
-      if (seen.has(code) || !ROOM_CODE_RE.test(code)) continue;
-      seen.add(code);
-      const room = rooms.get(code);
-      const session = sessionsByToken.get(token);
-      if (!room || room.closed || !session || session.roomId !== room.id) continue;
-      const seats = activeSeats(room.config.players);
-      result.push({
-        code,
-        status: room.status,
-        seatsFilled: seats.filter((seat) => sessionAtSeat(room, seat) !== null).length,
-        seatsTotal: seats.length,
-      });
-    }
-    sendHttpJson(res, 200, { rooms: result });
-  }
-
-  function bearerToken(req: http.IncomingMessage): string | null {
-    const h = req.headers.authorization;
-    if (typeof h !== 'string') return null;
-    const m = /^Bearer (.+)$/.exec(h);
-    return m ? (m[1] ?? null) : null;
-  }
-
-  /** The user's own account view returned by the auth/profile endpoints. */
-  function publicUser(u: UserRow) {
-    return {
-      id: u.id,
-      name: u.name,
-      picture: u.picture,
-      rating: u.rating,
-      gamesPlayed: u.gamesPlayed,
-      wins: u.wins,
-      losses: u.losses,
-      winStreak: u.winStreak,
-      bestStreak: u.bestStreak,
-      provisional: u.gamesPlayed < PROVISIONAL_GAMES,
-    };
-  }
-
-  /** Lifetime aggregates for counter-achievement progress (casual+rated). */
-  function statsContextFor(u: UserRow): StatsContext {
-    const agg = db.userMatchStats(u.id);
-    return {
-      totalGames: agg.totalGames,
-      totalWins: agg.totalWins,
-      ratedGames: u.gamesPlayed,
-      rating: u.rating,
-      bestStreak: u.bestStreak,
-      lossStreak: db.currentLossStreak(u.id),
-      playedPlayerCounts: agg.playedPlayerCounts,
-    };
-  }
-
-  /** The full /api/profile body: account + rating history + achievements + title. */
-  function profilePayload(u: UserRow) {
-    const unlocked = db.getUserAchievements(u.id);
-    const unlockedSet = new Set(unlocked.map((a) => a.achievementId));
-    const provisional = u.gamesPlayed < PROVISIONAL_GAMES;
-    return {
-      user: publicUser(u),
-      ratingEvents: db.getRatingEventsForUser(u.id, 50),
-      achievements: {
-        unlocked,
-        progress: counterProgress(statsContextFor(u)),
-      },
-      title: {
-        selectedId: u.selectedTitle,
-        effectiveId: effectiveTitleId(u.selectedTitle, u.rating, provisional, unlockedSet),
-      },
-    };
-  }
-
-  /** Handles /api/auth-config, /auth/*, /api/profile. Always ends the response. */
-  async function handleHttpAuth(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
-    url: URL,
-  ): Promise<void> {
-    const now = Date.now();
-    const path = url.pathname;
-
-    // Public: tells the client which Google client id to use (null = no login).
-    if (path === '/api/auth-config' && req.method === 'GET') {
-      sendHttpJson(res, 200, { googleClientId });
-      return;
-    }
-
-    if (authRateLimited(req, now)) {
-      sendHttpJson(res, 429, { error: 'rate_limited' });
-      return;
-    }
-
-    if (path === '/auth/google' && req.method === 'POST') {
-      if (!verifyGoogle) {
-        sendHttpJson(res, 503, { error: 'login_disabled' });
-        return;
-      }
-      let body: unknown;
-      try {
-        body = await readJsonBody(req, 16 * 1024);
-      } catch {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const credential =
-        typeof body === 'object' && body !== null && 'credential' in body
-          ? (body as { credential: unknown }).credential
-          : null;
-      if (typeof credential !== 'string' || credential.length === 0) {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const identity = await verifyGoogle(credential);
-      if (!identity) {
-        sendHttpJson(res, 401, { error: 'invalid_credential' });
-        return;
-      }
-      const user = db.upsertUserByGoogleSub({
-        id: randomUUID(),
-        googleSub: identity.sub,
-        name: identity.name,
-        picture: identity.picture,
-      });
-      const rawToken = mintToken();
-      // Keep the token table bounded even during a long-running deployment;
-      // startup also performs the same maintenance pass.
-      db.pruneExpiredTokens(now);
-      db.createAuthToken(hashToken(rawToken), user.id, now + AUTH_TOKEN_TTL_MS);
-      sendHttpJson(res, 200, { token: rawToken, user: publicUser(user) });
-      return;
-    }
-
-    if (path === '/auth/me' && req.method === 'GET') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      sendHttpJson(res, 200, { user: publicUser(user) });
-      return;
-    }
-
-    if (path === '/auth/logout' && req.method === 'POST') {
-      const token = bearerToken(req);
-      if (token) {
-        const tokenHash = hashToken(token);
-        db.deleteAuthToken(tokenHash);
-        unlinkLiveAuthGrant(tokenHash);
-      }
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
-    if (path === '/api/profile' && req.method === 'GET') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      sendHttpJson(res, 200, profilePayload(user));
-      return;
-    }
-
-    // Choose which earned title to display (or null to revert to the derived
-    // rating title). Rejects a title the player has not earned.
-    if (path === '/api/profile/title' && req.method === 'POST') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      let body: unknown;
-      try {
-        body = await readJsonBody(req, 4 * 1024);
-      } catch {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const raw =
-        typeof body === 'object' && body !== null && 'titleId' in body
-          ? (body as { titleId: unknown }).titleId
-          : undefined;
-      if (raw !== null && typeof raw !== 'string') {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const titleId: string | null = raw;
-      const provisional = user.gamesPlayed < PROVISIONAL_GAMES;
-      const unlocked = db.unlockedAchievementIds(user.id);
-      if (
-        titleId !== null &&
-        !earnedTitles(user.rating, provisional, unlocked).some((t) => t.id === titleId)
-      ) {
-        sendHttpJson(res, 400, { error: 'title_not_earned' });
-        return;
-      }
-      db.setSelectedTitle(user.id, titleId);
-      sendHttpJson(res, 200, {
-        title: {
-          selectedId: titleId,
-          effectiveId: effectiveTitleId(titleId, user.rating, provisional, unlocked),
-        },
-      });
-      return;
-    }
-
-    // Saved rule configurations (the lobby "Sääntömuoto" dropdown beyond the
-    // built-in "Oletus"). Per-account, capped at MAX_RULE_CONFIGS.
-    if (path === '/api/profile/configs' && req.method === 'GET') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      sendHttpJson(res, 200, {
-        configs: db.listRuleConfigs(user.id),
-        defaultConfigId: user.defaultConfigId,
-      });
-      return;
-    }
-
-    // Star which saved ruleset is auto-selected for new games (null/"" = the
-    // built-in "Oletus"). Must precede the generic '/configs/:id' block below,
-    // which would otherwise treat "default" as a config id.
-    if (path === '/api/profile/configs/default' && req.method === 'PUT') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      let body: unknown;
-      try {
-        body = await readJsonBody(req, 4 * 1024);
-      } catch {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const raw =
-        typeof body === 'object' && body !== null && 'configId' in body
-          ? (body as { configId: unknown }).configId
-          : undefined;
-      if (raw !== null && raw !== undefined && typeof raw !== 'string') {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const configId: string | null = typeof raw === 'string' && raw !== '' ? raw : null;
-      // Only star a ruleset the account actually owns; "Oletus" (null) is always ok.
-      if (configId !== null && !db.listRuleConfigs(user.id).some((c) => c.id === configId)) {
-        sendHttpJson(res, 404, { error: 'not_found' });
-        return;
-      }
-      db.setDefaultConfigId(user.id, configId);
-      sendHttpJson(res, 200, { defaultConfigId: configId });
-      return;
-    }
-
-    if (path === '/api/profile/configs' && req.method === 'POST') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      const parsed = await parseRuleConfigBody(req);
-      if (!parsed) {
-        sendHttpJson(res, 400, { error: 'bad_request' });
-        return;
-      }
-      const created = db.createRuleConfig(user.id, randomUUID(), parsed.name, parsed.config, now);
-      if (!created) {
-        sendHttpJson(res, 409, { error: 'limit_reached', limit: MAX_RULE_CONFIGS });
-        return;
-      }
-      sendHttpJson(res, 200, { config: created });
-      return;
-    }
-
-    if (path.startsWith('/api/profile/configs/')) {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      const id = decodeURIComponent(path.slice('/api/profile/configs/'.length));
-      if (req.method === 'DELETE') {
-        if (!db.deleteRuleConfig(user.id, id)) {
-          sendHttpJson(res, 404, { error: 'not_found' });
-          return;
-        }
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-      if (req.method === 'PUT') {
-        const parsed = await parseRuleConfigBody(req);
-        if (!parsed) {
-          sendHttpJson(res, 400, { error: 'bad_request' });
-          return;
-        }
-        if (!db.updateRuleConfig(user.id, id, parsed.name, parsed.config, now)) {
-          sendHttpJson(res, 404, { error: 'not_found' });
-          return;
-        }
-        sendHttpJson(res, 200, { config: { id, name: parsed.name, config: parsed.config } });
-        return;
-      }
-      sendHttpJson(res, 404, { error: 'not_found' });
-      return;
-    }
-
-    // GDPR art. 20 (portability): the signed-in user downloads everything we
-    // hold about them as JSON. Reuses the same shapes the profile screen sees.
-    if (path === '/api/account/export' && req.method === 'GET') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      sendHttpJson(res, 200, {
-        exportedAt: now,
-        account: {
-          ...publicUser(user),
-          googleId: user.googleSub,
-          selectedTitle: user.selectedTitle,
-        },
-        matches: db.listMatchesForExport(user.id),
-        ratingEvents: db.getRatingEventsForUser(user.id, -1), // -1 = no limit
-        achievements: db.getUserAchievements(user.id),
-        ruleConfigs: db.listRuleConfigs(user.id),
-        defaultConfigId: user.defaultConfigId,
-      });
-      return;
-    }
-
-    // GDPR art. 17 (erasure): the signed-in user deletes their whole account.
-    // deleteUserAccount also removes every auth token, so this token dies too.
-    if (path === '/auth/account' && req.method === 'DELETE') {
-      const user = resolveAuth(bearerToken(req) ?? undefined);
-      if (!user) {
-        sendHttpJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      db.deleteUserAccount(user.id);
-      unlinkLiveUserSessions(user.id);
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
-    sendHttpJson(res, 404, { error: 'not_found' });
-  }
-
-  // ── HTTP: healthz + static client (SPA fallback for /r/*) ───────────────────
+  const accountApi = createAccountApi({
+    db,
+    googleClientId,
+    resolveAuth,
+    unlinkLiveUserSessions,
+    unlinkLiveAuthGrant,
+  });
+  const roomsApi = createRoomsApi({
+    db,
+    rooms,
+    sessionsByToken,
+    openMatchmadeRoom: (players, ranked) =>
+      rooms.get(matchmakingOpen.get(bucketKey(players, ranked)) ?? ''),
+  });
+  const serveSite = createStaticSite({ staticDir, canonicalOrigin, aliasHosts });
 
   const httpServer = http.createServer((req, res) => {
     setHttpSecurityHeaders(res);
@@ -2683,21 +1813,14 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       return;
     }
     if (url.pathname === '/api/rooms') {
-      void handleRoomProbe(req, res).catch(() => {
+      void roomsApi.handleRoomProbe(req, res).catch(() => {
         if (!res.headersSent) sendHttpJson(res, 500, { error: 'internal' });
       });
       return;
     }
-    // Auth + profile JSON API (handles its own methods, incl. POST).
-    if (
-      url.pathname === '/api/auth-config' ||
-      url.pathname === '/api/profile' ||
-      url.pathname === '/api/profile/title' ||
-      url.pathname.startsWith('/api/profile/configs') ||
-      url.pathname === '/api/account/export' ||
-      url.pathname.startsWith('/auth/')
-    ) {
-      void handleHttpAuth(req, res, url).catch(() => {
+    // Handles its own methods, incl. POST.
+    if (isAccountPath(url.pathname)) {
+      void accountApi(req, res, url).catch(() => {
         if (!res.headersSent) sendHttpJson(res, 500, { error: 'internal' });
       });
       return;
@@ -2707,119 +1830,9 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       res.end('method not allowed');
       return;
     }
-    // Matchmaking waiting counts per bucket (players × ranked). Aggregate only —
-    // no codes/nicknames — so this exposes activity without leaking any room.
-    if (url.pathname === '/api/matchmaking') {
-      const buckets: Array<{ players: 2 | 3 | 4; ranked: boolean; waiting: number }> = [];
-      for (const players of [2, 3, 4] as const) {
-        for (const ranked of [false, true] as const) {
-          const code = matchmakingOpen.get(bucketKey(players, ranked));
-          const room = code !== undefined ? rooms.get(code) : undefined;
-          let waiting = 0;
-          if (room && !room.closed && room.status === 'lobby') {
-            for (const s of room.sessions.values()) if (s.kind === 'human') waiting++;
-          }
-          buckets.push({ players, ranked, waiting });
-        }
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ buckets }));
-      return;
-    }
-    // Admin activity snapshot: games + unique players today, and total sign-ups.
-    // Aggregate counts only (no codes/nicknames), so — like /api/matchmaking —
-    // it needs no auth. "Today" is a full local day in Europe/Helsinki, the
-    // game's home timezone, so the numbers match what an operator there expects.
-    // Strictly rate-limited and cached for an hour (see statsCache above).
-    if (url.pathname === '/stats') {
-      const now = Date.now();
-      if (fixedWindowLimited(statsRate, clientIp(req), now, STATS_RATE_WINDOW_MS, STATS_RATE_MAX)) {
-        sendHttpJson(res, 429, { error: 'rate_limited' });
-        return;
-      }
-      const timeZone = 'Europe/Helsinki';
-      const since = startOfDayMs(now, timeZone);
-      // Recompute only when the cache is empty, expired, or the local day has
-      // rolled over (so a new day's zeros never linger behind a stale entry).
-      if (
-        statsCache === null ||
-        statsCache.since !== since ||
-        now - statsCache.computedAt >= STATS_CACHE_TTL_MS
-      ) {
-        const payload = { generatedAt: now, timezone: timeZone, since, ...db.adminStats(since) };
-        statsCache = { since, body: JSON.stringify(payload), computedAt: now };
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(statsCache.body);
-      return;
-    }
-    let pathname: string;
-    try {
-      pathname = decodeURIComponent(url.pathname);
-    } catch {
-      // A lone/incomplete percent-escape (e.g. `/%`, `/%zz`, `/foo%`) makes
-      // decodeURIComponent throw URIError synchronously here. Left uncaught it
-      // takes down the whole process (Node default on uncaughtException), so a
-      // single unauthenticated `GET /%` could drop every live room. 400 it.
-      res.writeHead(400, { 'content-type': 'text/plain' });
-      res.end('bad request');
-      return;
-    }
-    if (pathname.includes('\0')) {
-      res.writeHead(400, { 'content-type': 'text/plain' });
-      res.end('bad request');
-      return;
-    }
-    if (canonicalOrigin !== null && aliasHosts.has(requestHost(req))) {
-      if (pathname === '/sw.js') {
-        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' });
-        res.end(RETIRE_SERVICE_WORKER);
-        return;
-      }
-      // Pages only: a page still open on the alias keeps loading its assets.
-      if (extname(pathname) === '') {
-        res.writeHead(301, {
-          location: `${canonicalOrigin}${url.pathname}${url.search}`,
-          'cache-control': 'public, max-age=3600',
-        });
-        res.end();
-        return;
-      }
-    }
-    const canonicalRedirect =
-      pathname === '/rules' || pathname === '/rules/'
-        ? '/saannot'
-        : pathname === '/learn' || pathname === '/learn/'
-          ? '/opettele'
-          : pathname.startsWith('/learn/')
-            ? `/opettele/${pathname.slice('/learn/'.length)}`
-            : pathname === '/saannot/'
-              ? '/saannot'
-              : pathname === '/opettele/'
-                ? '/opettele'
-                : pathname === '/en/'
-                  ? '/en'
-                  : pathname === '/en/rules/'
-                    ? '/en/rules'
-                    : null;
-    if (canonicalRedirect !== null) {
-      res.writeHead(308, {
-        location: `${canonicalRedirect}${url.search}`,
-        'cache-control': 'public, max-age=86400',
-      });
-      res.end();
-      return;
-    }
-    try {
-      serveStatic(pathname, res);
-    } catch {
-      // Filesystem APIs can reject invalid decoded representations
-      // synchronously before their callback is registered.
-      if (!res.headersSent) {
-        res.writeHead(400, { 'content-type': 'text/plain' });
-        res.end('bad request');
-      }
-    }
+    if (url.pathname === '/api/matchmaking') return roomsApi.handleMatchmakingCounts(res);
+    if (url.pathname === '/stats') return roomsApi.handleStats(req, res);
+    serveSite(req, res, url);
   });
 
   // ── WebSocket endpoint at /ws ───────────────────────────────────────────────
@@ -2979,7 +1992,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
         // including the rating (a crash-during-finalize must not silently drop a
         // rated result). Atomic: finishMatch + ratings commit together.
         const finishedAtMs = Date.now();
-        const plan = planMatchRating(room, rec.matchId, state, finishedAtMs);
+        const plan = planMatchRating(db, room, rec.matchId, state, finishedAtMs);
         const finalNames = activeSeats(room.config.players).map(
           (seat) => sessionAtSeat(room, seat)?.nickname ?? null,
         );

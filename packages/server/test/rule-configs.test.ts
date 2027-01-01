@@ -235,11 +235,24 @@ test('account export includes saved configs; erasure removes them', async () => 
   expect(server.db.listRuleConfigs(u.id)).toHaveLength(0);
 });
 
-test('account export includes casual matches, with only the own name', async () => {
+test('account export never contains other players’ names', async () => {
   const u = makeUser('Gu');
   server.db.createMatch({ id: 'mx', roomId: 'rx', config: DEFAULT_RULES, firstDealer: 0 });
   server.db.finishMatch('mx', 1, [50, 500], ['Gu', 'Someone Else', null, null]);
   server.db.recordMatchParticipants('mx', [{ userId: u.id, seat: 0, players: 4, won: false }]);
+  server.db.applyRatingResults([
+    {
+      matchId: 'mx',
+      userId: u.id,
+      seat: 0,
+      ratingBefore: 1000,
+      ratingAfter: 980,
+      delta: -20,
+      newStreak: 0,
+      isWin: false,
+      createdAt: 1,
+    },
+  ]);
 
   const body = await (
     await fetch(`${base()}/api/account/export`, { headers: auth(u.token) })

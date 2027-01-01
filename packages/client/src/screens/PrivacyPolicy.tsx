@@ -5,8 +5,8 @@
  * Google account id + reduced name ("First L.") + avatar, Elo, achievements and
  * saved rulesets for accounts; nicknames and match history for everyone, guests
  * included; no email, no cookies of our own, and only privacy-first
- * cookieless visitor analytics (Cloudflare Web Analytics, aggregate counts, no
- * identification). All copy is i18n (fi fallback); the controller/contact
+ * cookieless visitor analytics (Cloudflare Web Analytics, aggregate counts; set in
+ * Cloudflare to skip visitors from the EU/EEA, UK and Switzerland). All copy is i18n (fi fallback); the controller/contact
  * details are interpolated so they live in one place.
  */
 import type { ReactNode } from 'react';
@@ -98,6 +98,8 @@ export function PrivacyPolicy() {
             <li>{t('privacy.rightsAccess')}</li>
             <li>{t('privacy.rightsRectify')}</li>
             <li>{t('privacy.rightsErase')}</li>
+            <li>{t('privacy.rightsRestrict')}</li>
+            <li>{t('privacy.rightsObject')}</li>
             <li>{t('privacy.rightsPortability')}</li>
             <li>{t('privacy.rightsComplaint')}</li>
           </ul>

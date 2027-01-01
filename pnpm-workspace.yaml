@@ -11,3 +11,5 @@ overrides:
   # Pin the previous release (dev-only dep of fast-check / engine tests);
   # drop this once 8.4.2 is older than the policy window.
   pure-rand: 8.4.1
+  # Patched ReDoS; reached only through better-sqlite3's install tooling.
+  node-abi>semver: ^7.8.6

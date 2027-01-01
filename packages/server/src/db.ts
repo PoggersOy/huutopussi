@@ -1053,9 +1053,11 @@ export class Db {
         .prepare(
           `SELECT match_id, seat FROM rating_events WHERE user_id = ?
            UNION
-           SELECT match_id, seat FROM match_participants WHERE user_id = ?`,
+           SELECT match_id, seat FROM match_participants WHERE user_id = ?
+           UNION
+           SELECT match_id, seat FROM match_roster WHERE user_id = ?`,
         )
-        .all(userId, userId) as Array<{ match_id: string; seat: number }>;
+        .all(userId, userId, userId) as Array<{ match_id: string; seat: number }>;
       const getNames = this.raw.prepare('SELECT names FROM matches WHERE id = ?');
       const setNames = this.raw.prepare('UPDATE matches SET names = ? WHERE id = ?');
       for (const ev of events) {

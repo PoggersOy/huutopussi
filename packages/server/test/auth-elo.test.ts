@@ -204,6 +204,32 @@ test('account deletion immediately downgrades live room sessions to guests', asy
   client.close();
 });
 
+test('deletion after signing out mid-match still forgets the name at that seat', async () => {
+  const u = makeUser('Erase Me');
+  const client = await TestClient.connect(port);
+  await client.hello({ auth: u.token });
+  const room = server.rooms.get(client.roomCode);
+  const session = room?.sessions.get(client.token);
+  if (!room || !session) throw new Error('no live session');
+  // As startNewMatch captures it, before the player signs out.
+  room.matchRoster = [{ seat: 0, kind: 'human', userId: u.id, participantKey: `user:${u.id}` }];
+  const authed = { authorization: `Bearer ${u.token}` };
+  await fetch(`http://127.0.0.1:${port}/auth/logout`, { method: 'POST', headers: authed });
+  expect(session.userId).toBeNull();
+  expect(session.nickname).toBe('Erase Me');
+
+  const again = randomUUID(); // signed in elsewhere
+  server.db.createAuthToken(hashToken(again), u.id, Date.now() + 600_000);
+  const deleted = await fetch(`http://127.0.0.1:${port}/auth/account`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${again}` },
+  });
+  expect(deleted.status).toBe(204);
+  expect(session.nickname).toBeNull();
+  expect(room.matchRoster[0]?.userId).toBeNull();
+  client.close();
+});
+
 test('2p match between two signed-in humans is rated: +20 / −20 from 1000', async () => {
   const a = makeUser('A');
   const b = makeUser('B');

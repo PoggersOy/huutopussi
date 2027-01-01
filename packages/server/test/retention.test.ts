@@ -40,7 +40,7 @@ test('old guest names are cleared; accounts, bots and recent matches keep theirs
     userId: i === 0 ? 'u1' : null,
     participantKey: `p${i}`,
   }));
-  const played = ['Account', 'Guest', 'Bot', 'Guest 2'];
+  const played: (string | null)[] = ['Account', 'Guest', 'Bot', 'Guest 2'];
   const finish = (id: string, at: number) => {
     db.createMatch({ id, roomId: 'r', config: DEFAULT_RULES, firstDealer: 0, roster });
     db.finishMatch(id, 0, [500, 0], played);
@@ -55,8 +55,14 @@ test('old guest names are cleared; accounts, bots and recent matches keep theirs
   expect(names('old')).toEqual(['Account', null, 'Bot', null]);
   expect(names('recent')).toEqual(played);
 
+  // A seat kept because of its account is cleared when that account is erased.
+  db.upsertUserByGoogleSub({ id: 'u1', googleSub: 's1', name: 'Account', picture: null });
+  db.deleteUserAccount('u1');
+  expect(names('old')).toEqual([null, null, 'Bot', null]);
+  played[0] = null;
+
   // A later run picks up where the previous one stopped.
   expect(db.clearOldGuestNames(250)).toBe(1);
-  expect(names('recent')).toEqual(['Account', null, 'Bot', null]);
+  expect(names('recent')).toEqual([null, null, 'Bot', null]);
   db.close();
 });
