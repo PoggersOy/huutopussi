@@ -31,7 +31,7 @@ handling.
    expiry and account deletion revoke the derived WS authentication as well.
    Restore-on-boot uses `GET /auth/me`; `POST /auth/logout` revokes.
 
-**Endpoints** (raw `node:http` in `server.ts`, dispatched before the non-GET 405
+**Endpoints** (`packages/server/src/http/account.ts`, dispatched before the non-GET 405
 guard): `GET /api/auth-config`, `POST /auth/google`, `GET /auth/me`,
 `POST /auth/logout`, `GET /api/profile`. A small per-IP fixed-window limiter protects
 them; bodies are size-capped at 16 KB.

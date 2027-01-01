@@ -10,7 +10,7 @@ Ship every change on disk to production `main` and confirm the deployment passes
 - Push to `main` → the **CI** workflow runs (typecheck / lint / test / 500-game sim, then Playwright **e2e**).
 - When **CI** succeeds on `main`, the **Deploy** workflow (`workflow_run` trigger) fires and deploys to Fly.io. It *gracefully skips but still concludes `success`* if `FLY_API_TOKEN` is unset.
 - So **"deployment passes" = the CI run AND the Deploy run for this exact commit both conclude `success`.**
-- Convention (CLAUDE.md): commit straight to `main`, never a branch or PR.
+- Convention (AGENTS.md): commit straight to `main`, never a branch or PR.
 
 ## Current state (auto-collected)
 - Branch: !`git rev-parse --abbrev-ref HEAD`
@@ -38,7 +38,7 @@ Ship every change on disk to production `main` and confirm the deployment passes
        --json databaseId,headSha,status --jq 'map(select(.headSha=="SHA"))[0].databaseId'
      ```
      GitHub takes a few seconds to register the run after a push — if this comes back empty, just call it again (2–3 tries). Don't use `sleep`.
-   - Watch it to completion: `gh run watch <CI_ID> --exit-status`. CI + e2e can take 20–40 minutes, so **run this in the background** (`run_in_background: true`) and let it re-invoke you on exit. A non-zero exit means CI failed → run `gh run view <CI_ID>` (and `--log-failed`) to see which job broke, report it, and stop.
+   - Watch it to completion: `gh run watch <CI_ID> --exit-status`. CI + e2e takes about 8 minutes, so **run this in the background** (`run_in_background: true`) and let it re-invoke you on exit. A non-zero exit means CI failed → run `gh run view <CI_ID>` (and `--log-failed`) to see which job broke, report it, and stop.
    - **Flaky-test note:** the server `test/chaos.test.ts` soak test is timing-sensitive and occasionally times out (~100s) under CI load — a failure there does **not** mean the pushed commit is broken. If that (or another clearly-flaky, unrelated test) is the only failure, tell the user and offer to re-run CI with `gh run rerun <CI_ID> --failed` (a green re-run then triggers Deploy) instead of reporting the change as broken.
 
 5. **Validate Deploy.**

@@ -2,8 +2,8 @@
 
 How verification is organized, what the fuzz harness guarantees, and how to add
 a test or reproduce a failure. The short rule: **every behavior change ships with
-a test, and every engine change must pass the sim.** See also the "Definition of
-done" in [`../AGENTS.md`](../AGENTS.md) §7.
+a test, and every engine change must pass the sim.** See also "Done means" in
+[`../AGENTS.md`](../AGENTS.md).
 
 ## The commands
 
@@ -20,7 +20,7 @@ pnpm test:e2e                         # Playwright (iPhone-14 viewport)
 
 | Layer | Where | What it covers |
 | --- | --- | --- |
-| **Engine unit** | `packages/engine/test/` (11 suites) | rules, scoring, legality, declarations, redaction, per-mode/talon behavior, bidding, regressions |
+| **Engine unit** | `packages/engine/test/` | rules, scoring, legality, declarations, redaction, per-mode/talon behavior, bidding, regressions |
 | **Engine property/fuzz** | `packages/bots/src/sim.ts` (`pnpm sim`) | invariants over whole random games; a legality oracle cross-check |
 | **Achievements** | `packages/achievements/test/` | pure predicates, counters, title tiers |
 | **Bots** | `packages/bots/test/` | per-level legality fuzz (all levels incl. expert, 2/3/4p), scenario play, card memory inference, EV math, determinization consistency, an arena ladder smoke test |
@@ -93,5 +93,4 @@ through a 50k-game gate with zero violations before networking was allowed.
 
 `packages/client/test/i18n.test.ts` asserts the `fi.json` and `en.json` key sets
 match. A new server/engine code without both translations fails `pnpm test` — so
-adding the key is part of the change, not a follow-up (see
-[`TASK-RECIPES.md`](TASK-RECIPES.md) Recipe D).
+adding the key is part of the change, not a follow-up.

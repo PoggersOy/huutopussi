@@ -1,9 +1,7 @@
-# Architecture & codebase map
+# Architecture
 
-A navigational map of the whole system for anyone (human or AI) making changes.
-For the *why* behind the design, see [`plan.md`](plan.md). For the golden rules,
-see [`../AGENTS.md`](../AGENTS.md). This document answers **"where does X live"**
-and **"what happens when a player acts."**
+How the system fits together and what happens when a player acts. The rules to follow are in
+[`../AGENTS.md`](../AGENTS.md); the original reasoning is in [`plan.md`](plan.md).
 
 ---
 
@@ -81,92 +79,16 @@ bot plays their seat until they reclaim it at a turn boundary.
 
 ---
 
-## 3. Package-by-package file map
+## 3. File maps
 
-### `packages/engine` — pure rules engine (the heart)
-
-Zero runtime deps. Deterministic. No I/O, no clock, no randomness (the shuffle
-arrives as event data). Throws only on impossible states.
-
-| File | Responsibility |
-| --- | --- |
-| `types.ts` | **FROZEN.** All state/event/action/view types. Card & seat helpers. The redacted `PlayerView` is a *structurally different type* from `MatchState`, so hidden cards can't leak by accident. Read this first — it is the contract. |
-| `config.ts` | **FROZEN.** `RuleConfig` (every rules variation is a field), `DEFAULT_RULES` (päämuoto), `ILLISOFT_RULES` (2002 preset, the lobby default). Header comment pins the ambiguous rulings. |
-| `deck.ts` | **FROZEN.** 36-card deck construction, ordering, point values, trick-winner resolution. Pure. |
-| `validate.ts` | `validateAction(state, seat, action) → GameEvent[] \| RuleError`; `allowedActions(state, seat) → ActionHint[]` (the legality the whole UI runs on); `expectedActor(state)`. |
-| `legality.ts` | `legalPlays(...)` — the subtle "pakko" trick-following rules (follow suit / must head the trick / must trump / overtrump). `declarableSuits(...)`. |
-| `reduce.ts` | `applyEvent` (the event-sourced reducer), `initialMatchState`, `nextDealEvent` (builds the next `dealStarted` from a shuffled deck). |
-| `scoring.ts` | `scoreDeal(deal, config) → DealResult`: card points, last-trick bonus, marriages, Porvoo penalties, contract clamp, rounding. |
-| `view.ts` | **The single redaction choke point.** `redactViewFor`, `redactEventFor`. |
-| `index.ts` | Public surface (re-exports the above). |
-
-**State machine** (`DealPhase` in `types.ts`): `bidding → exchange* → lead ⇄
-follow (× tricks) → scored`. Declarations happen only in the `lead` phase
-(between tricks) → **trump never changes mid-trick** (an asserted invariant).
-
-### `packages/protocol` — the wire contract
-
-| File | Responsibility |
-| --- | --- |
-| `index.ts` | **FROZEN.** `PROTOCOL_VERSION`, `clientMsgSchema` (untrusted inbound → zod-parsed), server→client `ServerMsg` types (trusted, types only), `configPatchSchema` (host-editable rules), `TableSettings`. Contains **compile-time drift guards** asserting the schemas stay in sync with the engine's `PlayerAction`/`RuleConfig` — if you change the engine contract and forget the protocol, typecheck fails here. |
-
-### `packages/achievements` — pure achievements and titles
-
-Depends only on the engine. The catalogue, predicates, counter progress and
-rating/prestige title selection are pure and shared by the authoritative server
-evaluation and the client presentation. It performs no I/O and owns no clock.
-
-### `packages/bots` — actors + fuzz harness
-
-| File | Responsibility |
-| --- | --- |
-| `actor.ts` | The `Actor` interface: `onTurn(view, hints) → PlayerAction`, plus optional `observe(view)` (the server feeds every snapshot of the bot's seat). Bots see exactly what a human client sees — never `MatchState`. |
-| `random.ts` | `RandomLegalBot` — the fuzzing workhorse (uniform over hint options). |
-| `heuristic.ts` | `HeuristicBot` — every difficulty level (`easy`/`medium`/`hard`/`expert` `SkillProfile`s). Deterministic given its injected PRNG. |
-| `memory.ts` | `DealMemory` + `knowledgeOf`: played cards, per-seat exclusions (voids etc. inferred via the engine's `legalPlays`) and known holdings — built only from the seat's own snapshots. |
-| `play.ts` | Memory-aware card play (medium+): draw trumps, cash safe masters, partner ruffs, safe winners, smears. |
-| `evaluate.ts` / `calibration.ts` | Hand features + linear models fitted offline (`calibrate.ts`, generated `calibration.ts`); EV-based bidding and contract. |
-| `search.ts` | Expert level: determinized Monte Carlo — samples hidden hands consistent with the view + memory, plays candidates out with the engine. |
-| `arena.ts` / `auction.ts` / `calibrate.ts` | CLIs: duplicate-deal level-vs-level strength measurement; what a person experiences in the bidding against a level; model fitting. |
-| `prng.ts` | Seeded `mulberry32` + sampling helpers. All fuzz randomness flows through here → games reproduce from `(seed, gameIndex)`. |
-| `sim.ts` | The **fuzz/sim CLI** (`pnpm sim`). Plays full bot matches through the engine's public entry points and checks 9 invariants after **every** event. See [`TESTING.md`](TESTING.md). |
-
-### `packages/server` — authoritative game server
-
-| File | Responsibility |
-| --- | --- |
-| `server.ts` | `createServer(opts)`: HTTP static host (SPA fallback for app routes, route-specific pre-rendered HTML for `/`, `/saannot`, `/opettele`, `/en` and `/en/rules`, canonical redirects from `/rules` and `/learn`) + `/healthz` + session-proofed `POST /api/rooms` (History live-room probe) + WS `/ws`. Implements the protocol: parse → idempotency → `validateAction` → `applyEvent` (persisted) → one redacted `update` per recipient. Hints only to the acting seat. |
-| `rooms.ts` | Room registry: 5-char crypto codes, seat bookkeeping, immutable match-start roster/rating disposition, bounded history cache, `RoomStatePublic` projection, per-room monotonic `seq`, live `MatchState`, timer handles. |
-| `sessions.ts` | Sessions keyed by uuid token, bound to `(room, seat, nickname)` and an optional revocable app-token grant. Last-connect-wins rebinding. Per-session actionId LRU for idempotent replay. |
-| `timers.ts` | Turn deadlines, disconnect grace, autoplay policy, idle-room reaper. A solo-vs-bots match instead PAUSES while its only human is away and is kept 24 h (`soloIdleCloseMs`), evictable once a room cap is hit. Host-editable turn timeout (separate from `RuleConfig`). |
-| `botRunner.ts` | Bot actor selection + turn computation; submits through the same action pipeline as WS messages. |
-| `auth.ts` / `elo.ts` | Google ID-token verification, opaque app tokens, and pure Elo costing for 2/3/4-player games. |
-| `achievements.ts` | Match-end achievement evaluation and idempotent historical backfill using the pure catalogue. |
-| `db.ts` | `better-sqlite3` (WAL) persistence for rooms, sessions, immutable match rosters/rating eligibility, auth/Elo and achievements. Events appended in the action transaction → boot-time crash recovery replays unfinished matches; expired tokens/events/inactive rooms are pruned. |
-| `index.ts` | Entry script (env: `PORT`, `DB_PATH`, `CLIENT_DIST`) + module exports for tests. |
+Each package's `AGENTS.md` lists its files: [engine](../packages/engine/AGENTS.md),
+[protocol](../packages/protocol/AGENTS.md), [achievements](../packages/achievements/AGENTS.md),
+[bots](../packages/bots/AGENTS.md), [server](../packages/server/AGENTS.md),
+[client](../packages/client/AGENTS.md).
 
 New WebSockets must identify with `hello` within 10 seconds and each socket has
 an inbound message flood cap. HTTP responses carry no-sniff/frame/referrer/
 permissions/COOP hardening headers; dynamic JSON is `no-store`.
-
-### `packages/client` — React PWA
-
-Zustand store, two slices: `server` (authoritative mirror, written **only** by
-the socket layer — snapshot replace, no optimism) and `ui` (ephemeral). Legality
-comes **only** from `ActionHint`s.
-
-| Area | Files |
-| --- | --- |
-| Entry / routing | `App.tsx`, `main.tsx`, `screens/Room.tsx` (routes `/`, `/r/:code`; Lobby vs Table by room status) |
-| Network / state | `socket.ts` (typed WS client: backoff reconnect, per-room session tokens, uuid actionIds, wake-resync, ping), `api.ts` (HTTP probes outside the WS protocol — e.g. session-proofed `POST /api/rooms` for the History open-games list), `store.ts` (two slices) |
-| Account | `auth.ts`, `screens/Profile.tsx`, `components/{AuthPanel,AchievementsPanel,TitleSelector}.tsx` |
-| Screens | `screens/{Home,Lobby,Table,History}.tsx` |
-| Table internals | `screens/table/{TableSheets,TableOverlays,tableUtils,talonMemory}.ts(x)` — hint-driven bottom sheets, score/end overlays, 2-3p talon-reveal memory |
-| Components | `components/{CardFace,ConnectionPill,ConnectionBanner,MatchList,Toasts}.tsx` |
-| i18n | `i18n/{index.ts,fi.json,en.json}` — **all** server codes are keys; fi is fallback |
-| PWA / install | `pwa.ts`, `install.ts` (registerType `prompt` — never silent mid-game reload) |
-| Local memory | `history.ts` (recent rooms + device-wide capped match summaries in localStorage) |
-| Styles | `styles/{tokens,base,table}.css` |
 
 ---
 

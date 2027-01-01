@@ -460,6 +460,12 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
   (`clearOldGuestNames`, part of the daily pruning).
 - `ws` and `react-router-dom` updated for security advisories.
 
+- Visitors from the EU/EEA, UK and Switzerland are excluded from Cloudflare Web Analytics
+  (a Cloudflare setting); the policy now says so, and covers US transfers and more rights.
+- `server.ts` split: HTTP endpoints to `src/http/`, rating to `matchRating.ts`, rule patches
+  to `configPatch.ts`. zod 4 and i18next 26; `pnpm audit --prod` is clean.
+- Agent docs: a short root `AGENTS.md` plus one per package, loaded only where needed.
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).
