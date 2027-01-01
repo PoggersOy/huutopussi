@@ -199,20 +199,19 @@ export function knowledgeOf(view: PlayerView, memory: DealMemory): Knowledge {
     const discarded = (deal.discardedCount ?? 0) > 0;
     for (const c of memory.talonSeen) {
       if (!discarded || rankOf(c) === 'A' || rankOf(c) === '10') place(deal.declarer, c);
+      // Held or discarded, it came from the declarer: nobody else can have it.
+      for (const s of seats) if (s !== deal.declarer) excluded[s].add(c);
     }
   }
 
-  // Declarations: own → the declarer holds K+Q; wholeAsk → the answering
-  // partner holds both; halfAsk → one each, so only side-level knowledge.
+  // Declarations: `d.seat` is the seat that HELD the marriage for own and
+  // wholeAsk (the engine credits a whole-ask to the answering partner); halfAsk → one each, so only side-level knowledge.
   for (const d of deal.declarations) {
     const k = makeCard(d.suit, 'K');
     const q = makeCard(d.suit, 'Q');
-    if (d.how === 'own') {
+    if (d.how === 'own' || d.how === 'wholeAsk') {
       place(d.seat, k);
       place(d.seat, q);
-    } else if (d.how === 'wholeAsk') {
-      place(partnerOf(d.seat), k);
-      place(partnerOf(d.seat), q);
     } else {
       const side = sideOf(d.seat, config.players);
       for (const s of seats) {

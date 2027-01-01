@@ -103,7 +103,13 @@ export function determinize(
     dests.push({ sink: { kind: 'talon' }, need: deal.talonCount, accepts: () => true });
   }
   if (deal.dummyHandCount !== null && deal.dummyHandCount > 0) {
-    dests.push({ sink: { kind: 'dummy' }, need: deal.dummyHandCount, accepts: () => true });
+    // A talon the declarer took openly can't have ended up in the dummy hand.
+    const taken = deal.declarer !== null ? memory.talonSeen : null;
+    dests.push({
+      sink: { kind: 'dummy' },
+      need: deal.dummyHandCount,
+      accepts: (c) => relax || !taken?.includes(c),
+    });
   }
   if (deal.discardedCount !== null && deal.discardedCount > 0 && !myDiscards) {
     dests.push({

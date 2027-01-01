@@ -160,6 +160,19 @@ describe('knowledgeOf', () => {
     expect(k.held[0].has('HA')).toBe(true);
   });
 
+  // Regression: the marriage was placed with the asker, not the seat holding it.
+  it('places a whole-asked marriage with the seat credited for it', () => {
+    const phase: DealPhase = { name: 'lead', leader: 0, canDeclare: false } as DealPhase;
+    const v = view(['S6'], phase, {
+      declarations: [{ suit: 'H', seat: 3, side: 1, how: 'wholeAsk', points: 100, trickIndex: 1 }],
+    });
+    const m = new DealMemory();
+    m.observe(v);
+    const k = knowledgeOf(v, m);
+    expect([...k.held[3]].sort()).toEqual(['HK', 'HQ']);
+    expect(k.held[1].size).toBe(0);
+  });
+
   // Regression: assuming all three talon cards stayed in hand gave the expert
   // impossible worlds (more "known" cards than the seat holds) and no search.
   it('does not assume a declarer kept talon cards they may have discarded', () => {
@@ -174,6 +187,9 @@ describe('knowledgeOf', () => {
     m.observe(threeP);
     // Aces and tens can't be discarded, so those are certain; the seven isn't.
     expect([...knowledgeOf(threeP, m).held[1]].sort()).toEqual(['DA', 'H10']);
+
+    // Held or discarded, the seven can't be with the other opponent.
+    expect(knowledgeOf(threeP, m).excluded[2].has('C7')).toBe(true);
 
     const before: PlayerView = {
       ...threeP,

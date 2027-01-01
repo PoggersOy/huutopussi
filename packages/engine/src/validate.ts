@@ -294,7 +294,10 @@ function validateDeclaration(
   // askHalf
   if (cfg.players !== 4) return err('error.noPartner');
   if (declared.includes(action.suit)) return err('error.suitAlreadyDeclared');
+  // With bluffing allowed, a denial may be about the half the asker didn't hold,
+  // so the same suit can still get a different answer.
   if (
+    cfg.askHalfMustHoldCard &&
     deal.deniedHalves.some((d) => d.side === sideOf(seat, cfg.players) && d.suit === action.suit)
   ) {
     return err('error.halfAlreadyDenied');
@@ -637,8 +640,12 @@ export function allowedActions(state: MatchState, seat: Seat): ActionHint[] {
           const side = sideOf(seat, cfg.players);
           for (const s of SUITS) {
             if (declared.includes(s)) continue;
-            // A denied half never returns a different answer this deal.
-            if (deal.deniedHalves.some((d) => d.side === side && d.suit === s)) continue;
+            // A denied half never returns a different answer (unless it was a bluff).
+            if (
+              cfg.askHalfMustHoldCard &&
+              deal.deniedHalves.some((d) => d.side === side && d.suit === s)
+            )
+              continue;
             for (const r of ['K', 'Q'] as const) {
               if (!cfg.askHalfMustHoldCard || hand.includes(makeCard(s, r))) {
                 halfAsks.push({ suit: s, rankHeld: r });

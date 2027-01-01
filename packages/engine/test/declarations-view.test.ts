@@ -523,6 +523,25 @@ describe('askHalf', () => {
     ]);
   });
 
+  it('a denied bluff does not block the truthful ask in the same suit', () => {
+    const ctx = setupDeal(HALF_HANDS, HALF_GIVE, { ...DEFAULT_RULES, askHalfMustHoldCard: false });
+    winTrick0(ctx, ['CJ', 'C7', 'C8']);
+    // Seat 1 holds ♦K; bluffing "I have the queen" asks seat 3 for the king.
+    act(ctx, 1, { type: 'askHalf', suit: 'D', rankHeld: 'Q' });
+    expect(ctx.state.deal?.trump).toBeNull();
+    const deal = ctx.state.deal;
+    if (!deal) throw new Error('no deal');
+    const next: MatchState = {
+      ...ctx.state,
+      deal: { ...deal, phase: { name: 'lead', leader: 1, canDeclare: true } },
+    };
+    expect(validateAction(next, 1, { type: 'askHalf', suit: 'D', rankHeld: 'K' })).toContainEqual({
+      type: 'answeredHalf',
+      seat: 3,
+      yes: true,
+    });
+  });
+
   it('rejects asking in an already-declared suit (error.suitAlreadyDeclared)', () => {
     const ctx = setupDeal(SWITCH_HANDS, SWITCH_GIVE);
     winTrick0(ctx, ['CJ', 'C7', 'C8']);
