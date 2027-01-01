@@ -66,6 +66,7 @@ import { clientIp } from './clientIp.js';
 import {
   Db,
   EVENT_RETENTION_MS,
+  GUEST_NAME_RETENTION_MS,
   INACTIVE_ROOM_RETENTION_MS,
   MAX_RULE_CONFIGS,
   type RatingUpdate,
@@ -177,6 +178,8 @@ interface RatingPlan {
 }
 
 const ALL_CARDS: readonly Card[] = makeDeck();
+/** How often data past its retention period is deleted while running. */
+const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** Fisher-Yates with node:crypto randomness (the shuffle authority). */
 export function cryptoShuffle<T>(items: readonly T[]): T[] {
@@ -1567,6 +1570,8 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     for (const session of sessionsByToken.values()) {
       if (session.userId !== userId) continue;
       clearSessionAuth(session);
+      // Otherwise a match still in progress would store the erased name at its end.
+      session.nickname = null;
       db.saveSession(sessionRow(session));
       const room = roomsById.get(session.roomId);
       if (room && !room.closed) {
@@ -2635,8 +2640,13 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       }
       sendHttpJson(res, 200, {
         exportedAt: now,
-        account: publicUser(user),
-        ratingEvents: db.getRatingEventsForUser(user.id, 1000),
+        account: {
+          ...publicUser(user),
+          googleId: user.googleSub,
+          selectedTitle: user.selectedTitle,
+        },
+        matches: db.listMatchesForExport(user.id),
+        ratingEvents: db.getRatingEventsForUser(user.id, -1), // -1 = no limit
         achievements: db.getUserAchievements(user.id),
         ruleConfigs: db.listRuleConfigs(user.id),
         defaultConfigId: user.defaultConfigId,
@@ -3007,10 +3017,24 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     }
   }
 
-  const bootNow = Date.now();
-  db.pruneOldEvents(bootNow - EVENT_RETENTION_MS);
-  db.pruneExpiredTokens(bootNow);
-  db.pruneInactiveRooms(bootNow - INACTIVE_ROOM_RETENTION_MS);
+  /** Enforces the retention periods promised in the privacy policy. */
+  function pruneExpiredData(): void {
+    const now = Date.now();
+    db.pruneOldEvents(now - EVENT_RETENTION_MS);
+    db.pruneExpiredTokens(now);
+    db.pruneInactiveRooms(now - INACTIVE_ROOM_RETENTION_MS);
+    db.clearOldGuestNames(now - GUEST_NAME_RETENTION_MS);
+  }
+  pruneExpiredData();
+  // Boot alone is not enough: the process can run for months between deploys.
+  const pruneTimer = setInterval(() => {
+    try {
+      pruneExpiredData();
+    } catch (err) {
+      console.error('[server] retention pruning failed (retrying tomorrow):', err);
+    }
+  }, PRUNE_INTERVAL_MS);
+  pruneTimer.unref();
   // One-time achievement backfill from rated history (guarded by a meta marker).
   try {
     backfillAchievementsOnce(db);
@@ -3043,6 +3067,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       if (serverClosed) return;
       serverClosed = true;
       if (heartbeat) clearInterval(heartbeat);
+      clearInterval(pruneTimer);
       // Simulated-crash semantics: do NOT mark matches abandoned — boot-time
       // recovery replays them (fly deploy must not kill games).
       for (const room of roomsById.values()) {

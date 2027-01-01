@@ -447,6 +447,19 @@ Plan: `docs/plan.md`. Rules: `docs/huutopussin-saannot.md`.
 - Server: pages on `ALIAS_HOSTS` (www, fly.dev) redirect to `CANONICAL_ORIGIN`; their
   `/sw.js` retires installed service workers, which would otherwise hide the redirect.
 
+## Privacy review (2027-01-01)
+
+- Retention pruning (event logs, expired tokens, inactive rooms) now also runs daily; it
+  used to run only at boot, so logs outlived the promised 30 days between deploys.
+- Account erasure also clears the nickname from live sessions, so a match still in
+  progress can't store the name afterwards. The data export now includes every match
+  linked to the account and the Google account id.
+- Privacy policy updated: guests' data, achievements, saved rulesets, browser storage,
+  aggregate statistics, in-memory IP use, and retention of results and nicknames.
+- Guests' nicknames are removed from match results 12 months after the match
+  (`clearOldGuestNames`, part of the daily pruning).
+- `ws` and `react-router-dom` updated for security advisories.
+
 ## Backlog (post-MVP)
 
 - Erlangen variant preset (rules doc §9).

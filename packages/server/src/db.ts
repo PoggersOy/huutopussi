@@ -22,6 +22,9 @@ import type { MatchRosterEntry, RoomTableSettings } from './rooms.js';
 import type { SessionKind } from './sessions.js';
 
 export const EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** Guest nicknames are removed from match results after 12 months (privacy policy). */
+export const GUEST_NAME_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
+const GUEST_NAMES_CLEARED_KEY = 'guest_names_cleared_until';
 /**
  * Rooms that are no longer recoverable (closed/lobby/finished after a process
  * restart) are retained briefly for diagnostics, then removed with their
@@ -904,6 +907,41 @@ export class Db {
     return res.changes;
   }
 
+  /**
+   * Blank guests' names in matches that ended before `cutoffMs`; accounts and
+   * bots keep theirs. Remembers how far it got, so each run only looks at newly
+   * expired matches. Returns the number of matches changed.
+   */
+  clearOldGuestNames(cutoffMs: number): number {
+    return this.transaction(() => {
+      const clearedUntil = Number(this.metaGet(GUEST_NAMES_CLEARED_KEY) ?? 0);
+      if (cutoffMs <= clearedUntil) return 0;
+      const matches = this.raw
+        .prepare(
+          `SELECT id, names FROM matches
+           WHERE names IS NOT NULL AND finished_at >= ? AND finished_at < ?`,
+        )
+        .all(clearedUntil, cutoffMs) as Array<{ id: string; names: string }>;
+      const keptSeats = this.raw
+        .prepare(
+          `SELECT seat FROM match_roster WHERE match_id = ? AND (user_id IS NOT NULL OR kind = 'bot')
+           UNION SELECT seat FROM match_participants WHERE match_id = ?
+           UNION SELECT seat FROM rating_events WHERE match_id = ?`,
+        )
+        .pluck();
+      const setNames = this.raw.prepare('UPDATE matches SET names = ? WHERE id = ?');
+      let changed = 0;
+      for (const m of matches) {
+        const names = JSON.parse(m.names) as (string | null)[];
+        const kept = new Set(keptSeats.all(m.id, m.id, m.id) as number[]);
+        const next = JSON.stringify(names.map((name, seat) => (kept.has(seat) ? name : null)));
+        if (next !== m.names) changed += setNames.run(next, m.id).changes;
+      }
+      this.metaSet(GUEST_NAMES_CLEARED_KEY, String(cutoffMs));
+      return changed;
+    });
+  }
+
   // ── users / auth tokens / ratings ────────────────────────────────────────────
 
   /**
@@ -1002,7 +1040,7 @@ export class Db {
    *      they played (rating_events pins the exact match_id + seat, so only
    *      THEIR entry is nulled — other players' names in that match survive),
    *   2. delete their rating history, auth tokens, and the account row,
-   *   3. unlink any live session (user_id → null → it becomes a guest).
+   *   3. unlink any live session (user_id → null → it becomes a nameless guest).
    * Historical match rows and Elo deltas of the OTHER participants are left
    * intact; only this user's identifying data is removed.
    */
@@ -1040,7 +1078,9 @@ export class Db {
       this.raw.prepare('DELETE FROM auth_tokens WHERE user_id = ?').run(userId);
       this.raw.prepare('DELETE FROM user_rule_configs WHERE user_id = ?').run(userId);
       this.raw
-        .prepare('UPDATE sessions SET user_id = NULL, auth_token_hash = NULL WHERE user_id = ?')
+        .prepare(
+          'UPDATE sessions SET user_id = NULL, auth_token_hash = NULL, nickname = NULL WHERE user_id = ?',
+        )
         .run(userId);
       // Remove the durable account link from immutable match-start rosters while
       // preserving an anonymous participant key for aggregate activity counts.
@@ -1299,6 +1339,45 @@ export class Db {
        VALUES (?, ?, ?, ?, ?)`,
     );
     for (const e of entries) stmt.run(matchId, e.userId, e.seat, e.players, e.won ? 1 : 0);
+  }
+
+  /**
+   * Every match linked to the account, newest first, for the GDPR data export.
+   * Only the user's own name is included, never the other players'.
+   */
+  listMatchesForExport(userId: string) {
+    const rows = this.raw
+      .prepare(
+        `SELECT m.id, l.seat, m.status, m.winner_side, m.final_scores, m.names, m.deals,
+                m.started_at, m.finished_at
+         FROM (SELECT match_id, seat FROM match_roster WHERE user_id = ?
+               UNION
+               SELECT match_id, seat FROM match_participants WHERE user_id = ?) l
+         JOIN matches m ON m.id = l.match_id
+         ORDER BY m.started_at DESC`,
+      )
+      .all(userId, userId) as Array<{
+      id: string;
+      seat: number;
+      status: string;
+      winner_side: number | null;
+      final_scores: string | null;
+      names: string | null;
+      deals: number;
+      started_at: number;
+      finished_at: number | null;
+    }>;
+    return rows.map((r) => ({
+      matchId: r.id,
+      seat: r.seat,
+      name: r.names === null ? null : ((JSON.parse(r.names) as (string | null)[])[r.seat] ?? null),
+      status: r.status,
+      winnerSide: r.winner_side,
+      finalScores: r.final_scores === null ? null : (JSON.parse(r.final_scores) as number[]),
+      deals: r.deals,
+      startedAt: r.started_at,
+      finishedAt: r.finished_at,
+    }));
   }
 
   /** Per-user aggregates across ALL finished matches (rated + casual + vs-bots). */

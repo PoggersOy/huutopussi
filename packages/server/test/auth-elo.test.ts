@@ -197,9 +197,10 @@ test('account deletion immediately downgrades live room sessions to guests', asy
   expect(liveSession?.rating).toBeNull();
   expect(liveSession?.provisional).toBe(false);
   const stored = server.db.raw
-    .prepare('SELECT user_id FROM sessions WHERE token = ?')
-    .get(client.token) as { user_id: string | null };
-  expect(stored.user_id).toBeNull();
+    .prepare('SELECT user_id, nickname FROM sessions WHERE token = ?')
+    .get(client.token) as { user_id: string | null; nickname: string | null };
+  expect(stored).toEqual({ user_id: null, nickname: null });
+  expect(liveSession?.nickname).toBeNull(); // a match ending later can't store the name
   client.close();
 });
 

@@ -235,6 +235,25 @@ test('account export includes saved configs; erasure removes them', async () => 
   expect(server.db.listRuleConfigs(u.id)).toHaveLength(0);
 });
 
+test('account export includes casual matches, with only the own name', async () => {
+  const u = makeUser('Gu');
+  server.db.createMatch({ id: 'mx', roomId: 'rx', config: DEFAULT_RULES, firstDealer: 0 });
+  server.db.finishMatch('mx', 1, [50, 500], ['Gu', 'Someone Else', null, null]);
+  server.db.recordMatchParticipants('mx', [{ userId: u.id, seat: 0, players: 4, won: false }]);
+
+  const body = await (
+    await fetch(`${base()}/api/account/export`, { headers: auth(u.token) })
+  ).text();
+  const { matches, account } = JSON.parse(body) as {
+    matches: Array<Record<string, unknown>>;
+    account: { googleId: string };
+  };
+  expect(matches).toHaveLength(1);
+  expect(matches[0]).toMatchObject({ matchId: 'mx', seat: 0, name: 'Gu', finalScores: [50, 500] });
+  expect(account.googleId).toBeTruthy();
+  expect(body).not.toContain('Someone Else');
+});
+
 test('createRuleConfig enforces the cap at the DB layer (concurrent-safe count)', () => {
   const db = new Db(':memory:');
   db.upsertUserByGoogleSub({ id: 'u1', googleSub: 'sub-1', name: 'X', picture: null });

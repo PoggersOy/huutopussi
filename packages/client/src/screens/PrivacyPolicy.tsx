@@ -2,8 +2,9 @@
  * PrivacyPolicy ("Tietosuojaseloste"): the GDPR art. 13 disclosure, reachable
  * from the front page and the profile. Kept deliberately plain and specific to
  * what this game actually does — the same facts the code enforces: we store a
- * Google account id + reduced name ("First L.") + avatar, a guest nickname, and
- * Elo/match history; no email, no cookies of our own, and only privacy-first
+ * Google account id + reduced name ("First L.") + avatar, Elo, achievements and
+ * saved rulesets for accounts; nicknames and match history for everyone, guests
+ * included; no email, no cookies of our own, and only privacy-first
  * cookieless visitor analytics (Cloudflare Web Analytics, aggregate counts, no
  * identification). All copy is i18n (fi fallback); the controller/contact
  * details are interpolated so they live in one place.
@@ -54,9 +55,14 @@ export function PrivacyPolicy() {
           <p className="dim">{t('privacy.dataIntro')}</p>
           <ul className="list-bullets dim">
             <li>{t('privacy.dataGoogle')}</li>
-            <li>{t('privacy.dataNickname')}</li>
             <li>{t('privacy.dataElo')}</li>
+            <li>{t('privacy.dataAchievements')}</li>
             <li>{t('privacy.dataToken')}</li>
+          </ul>
+          <p className="dim">{t('privacy.dataPlayIntro')}</p>
+          <ul className="list-bullets dim">
+            <li>{t('privacy.dataNickname')}</li>
+            <li>{t('privacy.dataMatches')}</li>
           </ul>
           <p className="dim">{t('privacy.dataNone')}</p>
         </Section>
