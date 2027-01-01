@@ -7,7 +7,7 @@
  *    gets a FULL fresh turn budget (never the tail of the bot's clock).
  */
 import { expectedActor, type Seat } from '@hp/engine';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createServer, type HpServer } from '../src/index.js';
 import type { Room } from '../src/rooms.js';
 import type { Session } from '../src/sessions.js';
@@ -326,4 +326,29 @@ test('Pikapeli (solo vs bots) has no turn time limit', async () => {
   await waitHostTurn(host);
   expect(host.lastTurn?.deadline ?? null).toBeNull();
   host.close();
+});
+
+test('autoplay off: coming back in time calls off the disconnect countdown', async () => {
+  const host = await TestClient.connect(port);
+  await host.hello({ nickname: 'sleeper' });
+  host.lobby({ type: 'setTableSettings', patch: { autoplay: false } });
+  const guest = await TestClient.connect(port);
+  await guest.hello({ roomCode: host.roomCode, nickname: 'guest' });
+  attachDriver(guest);
+  await fillBotsAndStart(host, [2, 3]);
+  await waitHostTurn(host);
+  const room = server.rooms.get(host.roomCode);
+  if (!room) throw new Error('room missing');
+
+  // Also when the "disconnect" is the same socket saying hello to another room.
+  await host.hello({ roomCode: 'ZZZZZ' });
+  await vi.waitFor(() => expect(room.turnDeadline).not.toBeNull());
+
+  const back = await TestClient.connect(port);
+  await back.hello({ roomCode: room.code, sessionToken: host.token });
+  expect(room.turnDeadline).toBeNull();
+  expect(room.timers.turn).toBeNull();
+  host.close();
+  back.close();
+  guest.close();
 });

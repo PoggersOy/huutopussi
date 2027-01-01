@@ -229,3 +229,77 @@ test('the reaper closes an abandoned empty waiting room', async () => {
   expect(server.rooms.has(code)).toBe(false);
   expect((await fetchMatchmaking()).find((x) => x.players === 4 && !x.ranked)?.waiting).toBe(0);
 });
+
+async function rankedPair(): Promise<{ host: TestClient; guest: TestClient }> {
+  const host = await TestClient.connect(port);
+  await host.hello({ matchmaking: { players: 2, ranked: true }, auth: makeUser('H').token });
+  const guest = await TestClient.connect(port);
+  await guest.hello({ matchmaking: { players: 2, ranked: true }, auth: makeUser('G').token });
+  return { host, guest };
+}
+
+async function refusal(c: TestClient, cmd: Parameters<TestClient['lobby']>[0]): Promise<string> {
+  const actionId = c.lobby(cmd);
+  const reply = await c.next(
+    (m) => m.t === 'error' && m.refActionId === actionId,
+    5_000,
+    'refusal',
+  );
+  return reply.t === 'error' ? reply.code : '';
+}
+
+test('nobody can change the rules or the clock of a matchmade room', async () => {
+  const waiting = await TestClient.connect(port);
+  await waiting.hello({ matchmaking: { players: 2, ranked: true }, auth: makeUser('W').token });
+  const config = server.rooms.get(waiting.roomCode)?.config;
+  expect(await refusal(waiting, { type: 'setConfig', patch: { winTarget: 2000 } })).toBe(
+    'error.matchmakingRules',
+  );
+  expect(await refusal(waiting, { type: 'setTableSettings', patch: { autoplay: false } })).toBe(
+    'error.matchmakingRules',
+  );
+  expect(server.rooms.get(waiting.roomCode)?.config).toEqual(config);
+  waiting.close();
+});
+
+test('a rematch against someone who has left is not rated', async () => {
+  const { host, guest } = await rankedPair();
+  const room = server.rooms.get(host.roomCode);
+  if (!room) throw new Error('room missing');
+  expect(room.ratingEligible).toBe(true);
+  room.status = 'finished';
+  const gone = host.next(
+    (m) => (m.t === 'room' || m.t === 'update') && m.room?.seats[1]?.connected === false,
+    5_000,
+    'guest gone',
+  );
+  guest.close();
+  await gone;
+  host.lobby({ type: 'rematch' });
+  await host.next((m) => m.t === 'update', 5_000, 'rematch');
+  expect(room.status).toBe('playing');
+  expect(room.ratingEligible).toBe(false);
+  host.close();
+});
+
+test('logging out and back in keeps the seat; another account plays on as its guest', async () => {
+  const { host, guest } = await rankedPair();
+  const room = server.rooms.get(host.roomCode);
+  const session = room?.sessions.get(guest.token);
+  if (!room || !session) throw new Error('session missing');
+  const owner = session.userId as string;
+  const resume = async (auth: string): Promise<void> => {
+    session.userId = null; // what logging out does
+    session.authTokenHash = null;
+    const c = await TestClient.connect(port);
+    const w = await c.hello({ roomCode: host.roomCode, sessionToken: guest.token, auth });
+    expect(w.t === 'welcome' && w.seat).toBe(1);
+  };
+  await resume(makeUser('Other').token);
+  expect(session.userId).toBeNull();
+  const again = randomUUID();
+  server.db.createAuthToken(hashToken(again), owner, Date.now() + 600_000);
+  await resume(again);
+  expect(session.userId).toBe(owner);
+  host.close();
+});

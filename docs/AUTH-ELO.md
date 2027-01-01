@@ -57,7 +57,9 @@ One algorithm for all three modes via `sideCount` (2p→2, 4p→2 team sides, 3p
 signed-in human and all userIds must be **distinct**. The immutable roster and
 eligibility bit are persisted with the match and reused after recovery and at
 settlement. Bots, guests and explicitly unranked matchmaking stay unrated; AFK
-autoplay (`botControlled`) does **not** unrate. Ratings are persisted in the same
+autoplay (`botControlled`) does **not** unrate. A match (or rematch)
+that starts while a seated player is disconnected is unrated. Matchmade rooms
+refuse rule and clock changes, and a rated match can't have its clock switched off. Ratings are persisted in the same
 transaction as `finishMatch`.
 
 ## Data model

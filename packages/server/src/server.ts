@@ -727,6 +727,11 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     );
     const ratingEligible =
       room.matchmaking?.ranked !== false &&
+      // Nobody is rated for a match that began after they had left.
+      roster.every((p) => {
+        const session = sessionAtSeat(room, p.seat);
+        return session !== null && isConnected(session);
+      }) &&
       signedUsers.length === roster.length &&
       new Set(signedUsers).size === signedUsers.length;
     room.match = initialMatchState(room.config, firstDealer);
@@ -949,6 +954,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       case 'setConfig': {
         if (!isHost) return fail('error.notHost');
         if (seatsLocked) return fail('error.matchInProgress');
+        if (room.matchmaking !== null) return fail('error.matchmakingRules');
         const applied = applyConfigPatch(room.config, cmd.patch);
         if (!applied.ok) return fail(applied.code, applied.params);
         room.config = applied.config;
@@ -962,6 +968,12 @@ export function createServer(opts: ServerOpts = {}): HpServer {
         // Turn pacing is not a game rule, so (unlike setConfig) it may change
         // mid-match. The wire patch is in seconds; the room stores ms.
         if (!isHost) return fail('error.notHost');
+        // Strangers were matched on the standard clock, and a rated match must
+        // not be stallable by switching the clock off midway.
+        const ratedLive = room.status === 'playing' && room.ratingEligible;
+        if (room.matchmaking !== null || (ratedLive && cmd.patch.autoplay === false)) {
+          return fail('error.matchmakingRules');
+        }
         const cur = room.tableSettings;
         const next: RoomTableSettings = {
           autoplay: cmd.patch.autoplay ?? cur.autoplay,
@@ -1250,6 +1262,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
     };
     // The roster remembers the account even if the player has signed out since.
     for (const room of roomsById.values()) {
+      room.historyCache = null; // may hold the name; the database no longer does
       for (const participant of room.matchRoster) {
         if (participant.userId !== userId) continue;
         participant.userId = null;
@@ -1427,7 +1440,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
 
     // Resolve the (optional) signed-in account once; a bad/expired token is
     // simply treated as a guest — it never rejects the join.
-    const auth = resolveAuthBinding(msg.auth);
+    let auth = resolveAuthBinding(msg.auth);
 
     // Resume an existing session (reconnect), last-connect-wins.
     if (msg.sessionToken !== undefined) {
@@ -1435,12 +1448,17 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       if (existing && existing.kind === 'human') {
         const room = roomsById.get(existing.roomId);
         if (room && !room.closed && (msg.roomCode === undefined || msg.roomCode === room.code)) {
-          const accountChange =
-            (existing.userId !== null && auth !== null && auth.user.id !== existing.userId) ||
-            (existing.userId === null &&
-              auth !== null &&
-              (room.status !== 'lobby' || existing.seat !== null));
-          if (accountChange) {
+          if (existing.userId === null && auth !== null) {
+            // Signed in after sitting down as a guest: keep playing as that guest.
+            // Only the account this match started with may return to its seat.
+            const userId = auth.user.id;
+            const returning = room.matchRoster.some(
+              (p) => p.seat === existing.seat && p.userId === userId,
+            );
+            const fixed = room.status !== 'lobby' || existing.seat !== null;
+            if (fixed && !returning) auth = null;
+          }
+          if (existing.userId !== null && auth !== null && auth.user.id !== existing.userId) {
             sendJson(sock, { t: 'error', code: 'error.accountLocked' });
             sock.close(1008, 'account locked');
             return;
@@ -1454,16 +1472,17 @@ export function createServer(opts: ServerOpts = {}): HpServer {
           // A returning player takes their seat back from the fill-in bot at
           // once — even mid-turn — and, if it's their turn, gets a full fresh
           // turn budget to think (never the tail of the bot's clock).
-          // A paused solo turn (see isPausedSolo) likewise restarts in full.
+          // A paused solo turn (see isPausedSolo) likewise restarts in full, and
+          // with autoplay off the grace countdown armed by the drop is called off.
           let rearmed = existing.botControlled ? reclaimSeat(room, existing) : false;
           if (
             !rearmed &&
             room.status === 'playing' &&
             room.match !== null &&
-            room.tableSettings.autoplay &&
-            room.timers.turn === null &&
-            isSoloVsBots(room) &&
-            expectedActor(room.match) === existing.seat
+            expectedActor(room.match) === existing.seat &&
+            (room.tableSettings.autoplay
+              ? room.timers.turn === null && isSoloVsBots(room)
+              : room.timers.turn !== null)
           ) {
             updateTurn(room);
             rearmed = true;
@@ -1707,13 +1726,13 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       if (ctx.session && ctx.session.socket === sock) {
         const prev = ctx.session;
         ctx.session = null;
-        prev.socket = null;
         const prevRoom = roomsById.get(prev.roomId);
         if (prevRoom && !prevRoom.closed && prevRoom.status === 'lobby' && prev.seat !== null) {
           // Auto-seating means a same-socket re-hello usually abandons a SEATED
           // session. In the lobby that session won't be reconnected (the socket
           // is re-identifying here and now), so drop it fully and free its seat —
           // otherwise repeated re-hellos pile up sessions and exhaust seats.
+          prev.socket = null;
           prevRoom.sessions.delete(prev.token);
           sessionsByToken.delete(prev.token);
           db.deleteSession(prev.token);
@@ -1726,12 +1745,9 @@ export function createServer(opts: ServerOpts = {}): HpServer {
             closeRoom(prevRoom);
           }
         } else {
-          // Unseated guest, or a seated player in a live match: an unseated guest
-          // left behind by the re-hello is garbage (drop it); a seated player in a
-          // running match is kept for reconnect grace.
-          discardDetachedSession(prev);
-          if (prevRoom && !prevRoom.closed && prev.seat !== null) broadcastRoom(prevRoom);
-          if (prevRoom) armIdleTimerIfEmpty(prevRoom);
+          // For the old room this is a disconnect like any other: an unseated
+          // guest is dropped, a seated player gets the usual reconnect grace.
+          onSocketClosed(prev, sock);
         }
       }
       handleHello(sock, msg, ctx.remoteIp, (s) => {
