@@ -79,3 +79,12 @@ export function bearerToken(req: http.IncomingMessage): string | null {
   const m = /^Bearer (.+)$/.exec(h);
   return m ? (m[1] ?? null) : null;
 }
+
+/** The request target as a URL, or null when it isn't one (`//` makes `URL` throw). */
+export function parseRequestUrl(req: http.IncomingMessage): URL | null {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    return null;
+  }
+}

@@ -63,7 +63,12 @@ import { PROVISIONAL_GAMES } from './elo.js';
 import { createAccountApi, isAccountPath } from './http/account.js';
 import { createRoomsApi } from './http/rooms.js';
 import { createStaticSite } from './http/static.js';
-import { fixedWindowLimited, sendHttpJson, setHttpSecurityHeaders } from './http/util.js';
+import {
+  fixedWindowLimited,
+  parseRequestUrl,
+  sendHttpJson,
+  setHttpSecurityHeaders,
+} from './http/util.js';
 import { applyRatingCache, planMatchRating, signedInParticipants } from './matchRating.js';
 import {
   allSeatsFilled,
@@ -1804,9 +1809,14 @@ export function createServer(opts: ServerOpts = {}): HpServer {
   });
   const serveSite = createStaticSite({ staticDir, canonicalOrigin, aliasHosts });
 
-  const httpServer = http.createServer((req, res) => {
+  const handleHttp = (req: http.IncomingMessage, res: http.ServerResponse): void => {
     setHttpSecurityHeaders(res);
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = parseRequestUrl(req);
+    if (url === null) {
+      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.end('bad request');
+      return;
+    }
     if (url.pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"ok":true}');
@@ -1830,9 +1840,20 @@ export function createServer(opts: ServerOpts = {}): HpServer {
       res.end('method not allowed');
       return;
     }
-    if (url.pathname === '/api/matchmaking') return roomsApi.handleMatchmakingCounts(res);
-    if (url.pathname === '/stats') return roomsApi.handleStats(req, res);
-    serveSite(req, res, url);
+    if (url.pathname === '/api/matchmaking') roomsApi.handleMatchmakingCounts(res);
+    else if (url.pathname === '/stats') roomsApi.handleStats(req, res);
+    else serveSite(req, res, url);
+  };
+
+  // An exception in this listener would end the process and every live game.
+  const httpServer = http.createServer((req, res) => {
+    try {
+      handleHttp(req, res);
+    } catch (err) {
+      console.error('[http] request failed', err);
+      if (res.headersSent) res.destroy();
+      else sendHttpJson(res, 500, { error: 'internal' });
+    }
   });
 
   // ── WebSocket endpoint at /ws ───────────────────────────────────────────────
@@ -1840,8 +1861,7 @@ export function createServer(opts: ServerOpts = {}): HpServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
   httpServer.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    if (url.pathname !== '/ws') {
+    if (parseRequestUrl(req)?.pathname !== '/ws') {
       socket.destroy();
       return;
     }

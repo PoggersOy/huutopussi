@@ -5,6 +5,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -291,4 +292,30 @@ test('content-hashed /assets/* are cached forever and immutable', async () => {
 test('other static files revalidate daily', async () => {
   const res = await fetch(`http://127.0.0.1:${port}/og-image.png`);
   expect(res.headers.get('cache-control')).toBe('public, max-age=86400');
+});
+
+/** Sends a raw request line: fetch would normalise these targets away. */
+function rawRequest(target: string, headers = ''): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const sock = netConnect(port, '127.0.0.1', () => {
+      sock.write(`GET ${target} HTTP/1.1\r\nHost: x\r\n${headers || 'Connection: close\r\n'}\r\n`);
+    });
+    let out = '';
+    sock.on('data', (d) => {
+      out += String(d);
+    });
+    sock.on('close', () => resolve(out));
+    sock.on('error', reject);
+  });
+}
+
+test('malformed request targets never take the server down', async () => {
+  expect(await rawRequest('//')).toMatch(/^HTTP\/1\.1 400/);
+  await rawRequest('//', 'Connection: Upgrade\r\nUpgrade: websocket\r\n');
+  for (const path of ['%E2%82%AC', '%0a', '%0d%0aX-Evil:1']) {
+    const reply = await rawRequest(`/learn/${path}`);
+    expect(reply, path).toMatch(/^HTTP\/1\.1 308/);
+    expect(reply, path).toContain(`location: /opettele/${path}\r\n`);
+  }
+  expect((await fetch(`http://127.0.0.1:${port}/healthz`)).status).toBe(200);
 });

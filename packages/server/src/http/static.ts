@@ -218,7 +218,8 @@ export function createStaticSite(opts: StaticSiteOpts) {
         : pathname === '/learn' || pathname === '/learn/'
           ? '/opettele'
           : pathname.startsWith('/learn/')
-            ? `/opettele/${pathname.slice('/learn/'.length)}`
+            ? // Still percent-encoded: decoded characters can be illegal in a header.
+              `/opettele/${url.pathname.split('/').slice(2).join('/')}`
             : pathname === '/saannot/'
               ? '/saannot'
               : pathname === '/opettele/'
