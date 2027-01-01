@@ -693,6 +693,7 @@
     "roomFull": "Tämä huone on täynnä",
     "rankedNeedsLogin": "Kirjaudu Googlella pelataksesi rankattua",
     "rankedDuplicateAccount": "Tämä käyttäjätili on jo mukana kyseisessä ranking-pelissä",
+    "matchmakingRules": "Haetun pelin sääntöjä ja rankatun pelin kelloa ei voi muuttaa",
     "ratedCannotStop": "Rankattua peliä ei voi lopettaa kesken",
     "serverBusy": "Palvelin on ruuhkautunut — yritä hetken kuluttua uudelleen",
     "seatTaken": "Paikka on jo varattu",
@@ -826,7 +827,7 @@
     },
     "viimeisen-tikin-sankari": {
       "name": "Viimeisen tikin sankari",
-      "desc": "Nappaa sopimus kotiin viimeisellä tikillä."
+      "desc": "Saa sopimus täyteen viimeisen tikin bonuksen ansiosta."
     },
     "takaa-ajaja": {
       "name": "Takaa-ajaja",

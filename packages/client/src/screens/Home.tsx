@@ -9,7 +9,7 @@
  * (link at the bottom).
  */
 import type { BotDifficulty, ConfigPatch } from '@hp/protocol';
-import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { fetchMatchmaking, type MatchmakingBucket, type OpenRoom } from '../api';
@@ -22,7 +22,7 @@ import { installAvailable, promptInstall, subscribeInstall } from '../install';
 import { probeOpenRooms } from '../openRooms';
 import { adoptResume } from '../resume';
 import { resolveConfigForPlayers } from '../rules';
-import { connect, findMatch, sendLobby } from '../socket';
+import { connect, disconnect, findMatch, sendLobby } from '../socket';
 import { useStore } from '../store';
 
 const NICKNAME_KEY = 'hp:nickname';
@@ -138,6 +138,31 @@ export function Home() {
     }
   }, [user]);
 
+  const fatal = useStore((s) => s.server.fatal);
+  const lastError = useStore((s) => s.server.lastError);
+  // The server refused to start: stop retrying and free the buttons. The toast
+  // comes last because disconnecting clears the ones already showing.
+  useEffect(() => {
+    const error = fatal !== null ? { code: fatal } : lastError;
+    if (pending === null || error === null) return;
+    setPending(null);
+    disconnect();
+    useStore.getState().pushToast({ kind: 'error', ...error });
+  }, [pending, fatal, lastError]);
+
+  // Leaving Home mid-start (e.g. to the rules) cancels it: otherwise the player
+  // would be seated at a table they never see.
+  const starting = useRef(false);
+  useEffect(() => {
+    starting.current = pending !== null && createdCode === undefined;
+  }, [pending, createdCode]);
+  useEffect(
+    () => () => {
+      if (starting.current) disconnect();
+    },
+    [],
+  );
+
   // A start flow's room code arrives in the welcome (creation OR matchmaking).
   // Quick-vs-bots additionally fills the empty seats and starts before we route.
   useEffect(() => {
@@ -217,12 +242,14 @@ export function Home() {
 
   function onQuickBots(): void {
     setPending('quick');
+    disconnect(); // clear any earlier room and its errors
     const init = initialConfig();
     connect(undefined, undefined, persistNickname(), init.patch, init.configName);
   }
 
   function onCreate(): void {
     setPending('create');
+    disconnect();
     const init = initialConfig();
     connect(undefined, undefined, persistNickname(), init.patch, init.configName);
   }

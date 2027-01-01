@@ -989,6 +989,11 @@ input::placeholder {
   pointer-events: none;
 }
 
+.auth-header__signin:focus-within .auth-header__signin-face {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
 /* Keep the invisible GIS button on top and covering the whole disc so the
    entire circle is clickable. */
 .auth-header__gis {

@@ -4,6 +4,7 @@
  * "skill level" with a plain-language explainer, since not every player knows
  * what "Elo" means. Shows a sign-in prompt when signed out.
  */
+import { PRESTIGE_TITLES, RATING_TITLES, TULOKAS } from '@hp/achievements';
 import type { Seat, Side } from '@hp/engine';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +15,11 @@ import { ProfileScorecard } from '../components/ProfileScorecard';
 import { RuleConfigsPanel } from '../components/RuleConfigsPanel';
 import { TitleSelector } from '../components/TitleSelector';
 import { type AuthUser, useStore } from '../store';
+
+function titleKey(id: string): string {
+  const title = [...PRESTIGE_TITLES, ...RATING_TITLES].find((t) => t.id === id);
+  return (title ?? TULOKAS).i18nKey;
+}
 
 /** One unlocked achievement, as sent by /api/profile. */
 interface AchievementUnlock {
@@ -234,7 +240,7 @@ export function Profile() {
                 <strong className="profile__name">{user.name ?? t('auth.signedIn')}</strong>
               </div>
 
-              <span className="profile__title-tag">{t(`titles.${title.effectiveId}`)}</span>
+              <span className="profile__title-tag">{t(titleKey(title.effectiveId))}</span>
 
               <div className="profile__rating">
                 <span className="profile__crown" aria-hidden="true">

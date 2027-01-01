@@ -75,6 +75,7 @@ export const TERMINAL_ERROR_CODES: ReadonlySet<string> = new Set([
   // while seated. Retrying with the current (different) login cannot succeed.
   'error.accountLocked',
   'error.rankedDuplicateAccount',
+  'error.rankedNeedsLogin',
 ]);
 
 // ── Connection singleton ─────────────────────────────────────────────────────
@@ -88,8 +89,8 @@ interface Desired {
   /** Display name of the initial config (null = "Oletus"); creation only. */
   configName: string | null | undefined;
   /**
-   * Matchmaking intent for the INITIAL find (no roomCode yet). Cleared once the
-   * server's welcome tells us the room code, so reconnects rejoin by code.
+   * Matchmaking intent. Used until the found match starts: a waiting player's
+   * seat is freed the moment they drop, so a reconnect has to queue again.
    */
   matchmaking: { players: 2 | 3 | 4; ranked: boolean } | undefined;
 }
@@ -124,6 +125,12 @@ function send(msg: ClientMsg): boolean {
   return true;
 }
 
+/** Still looking for a match: nothing found yet, or waiting for the table to fill. */
+function isQueueing(d: Desired): boolean {
+  if (d.matchmaking === undefined) return false;
+  return d.roomCode === undefined || useStore.getState().server.room?.status === 'lobby';
+}
+
 function openSocket(): void {
   if (desired === null) return;
   const gen = ++generation;
@@ -138,16 +145,17 @@ function openSocket(): void {
   socket.onopen = () => {
     if (gen !== generation || desired === null) return;
     const hello: Extract<ClientMsg, { t: 'hello' }> = { t: 'hello', v: PROTOCOL_VERSION };
-    if (desired.roomCode !== undefined) hello.roomCode = desired.roomCode;
+    const queueing = isQueueing(desired);
+    if (desired.roomCode !== undefined && !queueing) hello.roomCode = desired.roomCode;
     if (desired.sessionToken !== undefined) hello.sessionToken = desired.sessionToken;
     if (desired.nickname !== undefined) hello.nickname = desired.nickname;
     // The signed-in account token (if any) binds this connection to the user;
     // read fresh so a sign-in/out between connects is always reflected.
     const authToken = getAuthToken();
     if (authToken !== null) hello.auth = authToken;
-    // Matchmaking (initial find): the server picks/opens the room. Only when we
-    // don't yet have a room code (a reconnect after welcome uses the code).
-    if (desired.roomCode === undefined && desired.matchmaking !== undefined) {
+    // Matchmaking: the server picks/opens the room. On a reconnect the session
+    // token goes along, so a seat the server still holds is resumed instead.
+    if (queueing && desired.matchmaking !== undefined) {
       hello.matchmaking = desired.matchmaking;
     }
     // Only meaningful when creating a room (no roomCode / no matchmaking yet).
@@ -222,13 +230,16 @@ function handleMessage(msg: ServerMsg): void {
       if (desired !== null) {
         // Room creation / matchmaking: we learn the code from the welcome.
         // Persist it so reconnects rejoin by code (and Home can navigate to
-        // /r/CODE); drop the matchmaking intent so a reconnect doesn't re-queue.
+        // /r/CODE).
         desired.roomCode = msg.room.code;
         desired.sessionToken = msg.sessionToken;
-        desired.matchmaking = undefined;
       }
-      storeSessionToken(msg.room.code, msg.sessionToken);
-      if (msg.seat !== null) rememberResume(msg.room.code, msg.sessionToken);
+      // A spectator's session is gone once they leave; storing it would hide a
+      // seat this device holds in the same room (see resumeToken).
+      if (msg.seat !== null) {
+        storeSessionToken(msg.room.code, msg.sessionToken);
+        rememberResume(msg.room.code, msg.sessionToken);
+      }
       serverApply.welcome(msg);
       break;
     case 'room':
@@ -309,7 +320,8 @@ export function connect(
     nickname,
     config,
     configName,
-    matchmaking: undefined,
+    // Same room, dropped socket: still the match this player queued for.
+    matchmaking: code !== undefined && desired?.roomCode === code ? desired.matchmaking : undefined,
   };
   attempts = 0;
   intentionalClose = false;

@@ -1,5 +1,5 @@
 /** /r/:code — connects to the room and routes Lobby vs Table by room status. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { recordRecentRoom } from '../history';
@@ -36,6 +36,16 @@ export function Room() {
   useEffect(() => {
     if (joinedCode !== undefined) recordRecentRoom(joinedCode);
   }, [joinedCode]);
+
+  // Queueing again after a dropped connection can land in another room.
+  const lastJoined = useRef(joinedCode);
+  useEffect(() => {
+    const previous = lastJoined.current;
+    lastJoined.current = joinedCode;
+    if (joinedCode !== undefined && previous === code && joinedCode !== code) {
+      navigate(`/r/${joinedCode}`, { replace: true });
+    }
+  }, [joinedCode, code, navigate]);
 
   // Nickname gate: entering/confirming a name is required before a fresh join.
   if (!joining) {

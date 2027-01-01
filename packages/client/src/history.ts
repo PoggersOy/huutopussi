@@ -144,3 +144,19 @@ export function loadAllHistory(): HistoryEntry[] {
   }
   return entries.sort((a, b) => b.match.finishedAt - a.match.finishedAt);
 }
+
+/** After account deletion: forget names, rooms and matches kept in this browser. */
+export function clearPlayerData(): void {
+  const wipe = (store: Storage, mine: (key: string) => boolean): void => {
+    for (const key of Object.keys(store)) if (mine(key)) store.removeItem(key);
+  };
+  try {
+    wipe(
+      localStorage,
+      (k) => k === RECENT_KEY || k === 'hp:nickname' || k.startsWith(HISTORY_PREFIX),
+    );
+    wipe(sessionStorage, (k) => k.startsWith('hp:session:'));
+  } catch {
+    // Storage blocked: then nothing was stored either.
+  }
+}

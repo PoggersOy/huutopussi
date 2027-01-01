@@ -472,6 +472,13 @@ export function Table() {
   // Solo-vs-bots (one human, rest bots): the deal-results overlay is player-
   // paced ("Jatka"); a multi-human game shows a next-deal countdown instead.
   const soloVsBots = room.seats.filter((s) => s.kind === 'human').length === 1;
+  // The server won't stop a rated match, so its host can only leave.
+  const rated =
+    room.matchmaking?.ranked !== false &&
+    room.seats
+      .slice(0, room.config.players)
+      .every((s) => s.kind === 'human' && typeof s.rating === 'number');
+  const canStop = isHost && !rated;
   // My own seat was handed to a fill-in bot (I idled past the turn timeout).
   // Offer an always-visible "I'm back" button to reclaim control instantly —
   // even off-turn, so the bot won't play my next turn either.
@@ -575,9 +582,9 @@ export function Table() {
             <button
               type="button"
               className="btn--ghost thostbar__btn"
-              onClick={() => (isHost ? setConfirmStop(true) : setConfirmLeave(true))}
+              onClick={() => (canStop ? setConfirmStop(true) : setConfirmLeave(true))}
             >
-              {isHost && !soloVsBots ? t('table.stop') : t('table.leave')}
+              {canStop && !soloVsBots ? t('table.stop') : t('table.leave')}
             </button>
           </div>
         )}

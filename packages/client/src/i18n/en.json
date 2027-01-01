@@ -693,6 +693,7 @@
     "roomFull": "This room is full",
     "rankedNeedsLogin": "Sign in with Google to play ranked",
     "rankedDuplicateAccount": "This account is already seated in that ranked game",
+    "matchmakingRules": "The rules of a matchmade game and the clock of a rated game can't be changed",
     "ratedCannotStop": "A rated game cannot be stopped — leaving counts only when the game finishes",
     "serverBusy": "The server is busy — please try again shortly",
     "seatTaken": "That seat is already taken",
@@ -826,7 +827,7 @@
     },
     "viimeisen-tikin-sankari": {
       "name": "Last-trick hero",
-      "desc": "Clinch your contract on the last trick."
+      "desc": "Make your contract thanks to the last-trick bonus."
     },
     "takaa-ajaja": {
       "name": "Comeback king",

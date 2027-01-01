@@ -15,8 +15,9 @@
  * a visitor shows intent to sign in — so no Google script or cookie touches
  * anyone who never signs in, and the app sets no cookies of its own at all.
  */
+import { clearPlayerData } from './history';
 import { clearResume } from './resume';
-import { type AuthUser, authApply } from './store';
+import { type AuthUser, authApply, useStore } from './store';
 
 const AUTH_KEY = 'hp:auth';
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
@@ -176,11 +177,12 @@ async function refreshMe(token: string): Promise<void> {
       authApply.setUser(body.user);
       return;
     }
+    // Rate limited or restarting: says nothing about the token.
+    if (res.status !== 401) return;
   } catch {
     // network error — keep the token, try again next boot
     return;
   }
-  // 401/anything else: the token is dead.
   clearStoredToken();
   authApply.setUser(null);
 }
@@ -242,6 +244,8 @@ export async function deleteAccount(): Promise<boolean> {
   if (ok) {
     clearStoredToken();
     clearResume();
+    clearPlayerData();
+    useStore.getState().setHistory([]);
     window.google?.accounts.id.disableAutoSelect();
     authApply.setUser(null);
   }

@@ -4,6 +4,7 @@ import {
   backoffDelay,
   connect,
   disconnect,
+  findMatch,
   loadSessionToken,
   sessionKey,
   TERMINAL_CLOSE,
@@ -82,6 +83,40 @@ describe('reconnect vs terminal close', () => {
     vi.useRealTimers();
     disconnect(); // resets the module singletons (desired/ws/fatal) between tests
     globalThis.WebSocket = realWs;
+  });
+
+  const welcome = (code: string, token: string, seat: number | null): string =>
+    JSON.stringify({
+      t: 'welcome',
+      sessionToken: token,
+      seat,
+      seq: 0,
+      room: { code, status: 'lobby', matchmaking: { ranked: false }, seats: [], config: {} },
+      view: null,
+      turn: null,
+    });
+  const hello = (i: number) => JSON.parse(MockWebSocket.instances[i]?.sent[0] ?? '{}');
+
+  it('queues again when the connection drops while waiting for a match', () => {
+    findMatch(2, false, 'A');
+    MockWebSocket.instances[0]?.fireOpen();
+    MockWebSocket.instances[0]?.onmessage?.({ data: welcome('AAAAA', 'tok-1', 0) });
+    MockWebSocket.instances[0]?.fireClose(1006);
+    vi.advanceTimersByTime(300);
+    MockWebSocket.instances[1]?.fireOpen();
+    expect(hello(1)).toMatchObject({
+      sessionToken: 'tok-1',
+      matchmaking: { players: 2, ranked: false },
+    });
+    expect(hello(1).roomCode).toBeUndefined();
+  });
+
+  it('a spectator session is not stored over a seat this device may hold', () => {
+    sessionStorage.clear();
+    connect('BBBBB');
+    MockWebSocket.instances[0]?.fireOpen();
+    MockWebSocket.instances[0]?.onmessage?.({ data: welcome('BBBBB', 'spectator', null) });
+    expect(loadSessionToken('BBBBB')).toBeNull();
   });
 
   it('maps every server dead-end code, leaves network blips alone', () => {

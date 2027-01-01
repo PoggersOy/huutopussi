@@ -22,13 +22,14 @@ let doUpdate: ((reloadPage?: boolean) => Promise<void>) | null = null;
 const UPDATE_POLL_MS = 60_000;
 
 /**
- * True while the player is at a live table (a redacted `PlayerView` is present —
- * see Table.tsx, which renders the felt only when `view !== null`). Home, the
- * lobby, history and the rules screens all have `view === null` and are safe to
- * reload under the player's feet.
+ * True while a reload would cost the player something: at a live table (a
+ * redacted `PlayerView` is present — see Table.tsx) or queueing for a match,
+ * where dropping the connection gives up the place. Home, a private lobby,
+ * history and the rules screens are safe to reload under the player's feet.
  */
 function atLiveTable(): boolean {
-  return useStore.getState().server.view !== null;
+  const { view, room } = useStore.getState().server;
+  return view !== null || (room?.matchmaking != null && room.status === 'lobby');
 }
 
 export function initPwa(): void {
@@ -40,8 +41,8 @@ export function initPwa(): void {
   const applyWhenSafe = (): void => {
     if (applied) return;
     if (atLiveTable()) {
-      const unsubscribe = useStore.subscribe((s) => {
-        if (s.server.view === null) {
+      const unsubscribe = useStore.subscribe(() => {
+        if (!atLiveTable()) {
           unsubscribe();
           applyWhenSafe();
         }

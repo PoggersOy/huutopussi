@@ -24,7 +24,12 @@ export function AuthPanel() {
   // ready, and no user yet). loginReady flips true once GIS finishes loading.
   useEffect(() => {
     if (!user && googleClientId && loginReady && btnRef.current) {
+      const hadFocus = signinRef.current?.contains(document.activeElement) === true;
       renderGoogleButton(btnRef.current);
+      // Keyboard users were on our placeholder; carry them over to the real one.
+      if (hadFocus) {
+        btnRef.current.querySelector<HTMLElement>('[role="button"]')?.focus();
+      }
     }
   }, [user, googleClientId, loginReady]);
 
@@ -89,10 +94,18 @@ export function AuthPanel() {
     // visitor taps once more.
     return (
       <div ref={signinRef} className="auth-header__signin" title={t('auth.signInPrompt')}>
-        <span className="auth-header__signin-face" aria-hidden="true">
+        {/* Reachable by keyboard and screen reader until Google's own button is. */}
+        <button
+          type="button"
+          className="auth-header__signin-face"
+          aria-label={t('auth.signInPrompt')}
+          aria-hidden={loginReady}
+          tabIndex={loginReady ? -1 : 0}
+          onClick={() => void warmGoogleSignIn()}
+        >
           <GoogleG />
-        </span>
-        <div ref={btnRef} className="auth-header__gis" aria-hidden="true" />
+        </button>
+        <div ref={btnRef} className="auth-header__gis" />
       </div>
     );
   }
