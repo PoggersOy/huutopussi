@@ -42,7 +42,7 @@
 
 - Condition: a player holds **all four sixes** — in 4p, the **pair's combined hands**
   count ("nelinpelissä jommankumman parin pelaajilla yhdessä").
-- Window: on the holder's **bidding turn** AND **during the exchange phases** after
+- Window: on the holder's **first bidding turn** only (see §10.12) AND **during the exchange phases** after
   cards moved ("joko tässä vaiheessa tai koinimisen jälkeen"). Same dealer redeals;
   `dealIndex` does not increment.
 
@@ -168,6 +168,8 @@ Card points: A=11, 10=10, K=4, Q=3, J=2; **last trick +20** ⇒ 140 card points/
 10. `redealWindow: 'bidAndExchange'` remains open through the final
     `exchangeContract` raise decision; this is the last possible redeal moment.
 11. The default Illisoft game ends at score ≥500, not only after passing 500.
+12. During bidding a redeal may be demanded only on the seat's **first** bidding turn.
+    The ohje states no such limit; the user confirmed it on 2027-01-02.
 
 ## 11. RuleConfig extension (contract change — authorized by user 2026-07-10)
 
